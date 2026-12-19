@@ -26,6 +26,8 @@ Coordinate arguments are physical pixels in the observed image, not DPI-scaled d
 
 Use `press_key` for keys and shortcuts and `type_text` for Unicode text. Establish the correct window and input focus first. Respect the actual limits in the schema, including maximum text length and drag duration.
 
+When the user requests text from the current clipboard, use `paste_text` with `window_id` if available. It sends Ctrl+V. Check the returned observation to confirm the app accepted the paste.
+
 ## Stop, focus, and errors
 
 If the user presses Escape or Stop, or the task becomes paused, stop issuing actions. Call `resume` only after the user explicitly asks to continue. Physical user input is authoritative.

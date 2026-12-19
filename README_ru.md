@@ -50,6 +50,7 @@
 | `drag` | `window_id`, `observation_id`, `points=[{"x":10,"y":20},…]`, `duration_ms` ≤ 5000 |
 | `press_key` | `window_id`, `key="Ctrl+S"` или `keys=["Ctrl","S"]` |
 | `type_text` | `window_id`, `text`: Unicode, максимум 32768 UTF-16 единиц |
+| `paste_text` | `window_id` — отправляет Ctrl+V в активное поле. Если в буфере обмена нет текстового формата, возвращает `CLIPBOARD_NO_TEXT`. Форматирование выбирает приложение. Проверьте результат по новому наблюдению. |
 | `report_agent_status` | `task_id`, `phase`; для `processing_screenshot` — `observation_id` |
 
 UIA-действия: `invoke`, `set_value`, `toggle`, `select`, `expand`, `collapse`, `scroll`. Для UIA scroll используются значения Windows `ScrollAmount` (0 = большое уменьшение, 1 = малое уменьшение, 2 = нет прокрутки, 3 = большое увеличение, 4 = малое увеличение).
@@ -129,7 +130,7 @@ C:\work\desktop-control-build\desktop-control.exe --test-worker-recovery
 
 Это аргументы `activate_window`, а координаты относятся к изображению. Для отключения резервного клика предусмотрен `cursor_fallback=false`. `foreground_prompt` принимается для совместимости, но дополнительных окон разрешения не открывает.
 
-Если активация курсором понадобилась во время `click`, `scroll`, `drag`, `press_key` или `type_text`, результат содержит `focus_only=true`, `action_performed=false` и новое наблюдение. Агент анализирует его и следующим вызовом выполняет исходное действие. Это предотвращает ввод по изображению, полученному до активации. Результат `outcome=unknown` по-прежнему запрещает слепое повторение.
+Если активация курсором понадобилась во время `click`, `scroll`, `drag`, `press_key`, `type_text` или `paste_text`, результат содержит `focus_only=true`, `action_performed=false` и новое наблюдение. Агент анализирует его и следующим вызовом выполняет исходное действие. Это предотвращает ввод по изображению, полученному до активации. Результат `outcome=unknown` по-прежнему запрещает слепое повторение.
 
 ### Настройка подтверждений в Codex
 

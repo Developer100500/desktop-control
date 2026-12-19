@@ -32,6 +32,7 @@ inline const std::map<std::string, std::pair<std::string, std::string>> strings 
     {"drag", {"Dragging the mouse", "Перетаскивает мышь"}},
     {"press_key", {"Pressing keys", "Нажимает клавиши"}},
     {"type_text", {"Typing text", "Вводит текст"}},
+    {"paste_text", {"Pasting from clipboard", "Вставляет текст из буфера обмена"}},
     {"element_action", {"Using interface control", "Выполняет действие интерфейса"}},
     {"action_invoke", {"Pressing control", "Нажимает"}},
     {"action_set_value", {"Entering a value", "Вводит значение"}},

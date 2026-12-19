@@ -43,6 +43,7 @@ Example `tools/call`:
 | drag | `window_id`, `observation_id`, `points=[{"x":10,"y":20},…]`, `duration_ms` ≤ 5000 |
 | press_key | `window_id`, `key="Ctrl+S"` or `keys=["Ctrl","S"]` |
 | type_text | `window_id`, `text`: Unicode, max 32768 UTF-16 units |
+| paste_text | `window_id` sends Ctrl+V to the focused control. Returns `CLIPBOARD_NO_TEXT` if no text format is available. The app chooses formatting. Verify the result in the new observation. |
 | report_agent_status | `task_id`, `phase`; for `processing_screenshot` — `observation_id` |
 
 UIA actions: `invoke`, `set_value`, `toggle`, `select`, `expand`, `collapse`, `scroll`. UIA scroll uses Windows `ScrollAmount`: 0 = large decrement, 1 = small decrement, 2 = none, 3 = large increment, 4 = small increment.

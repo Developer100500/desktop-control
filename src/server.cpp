@@ -183,6 +183,8 @@ json Server::tools()
     text["text"] = s;
     add("type_text", "Send literal Unicode text to the focused target window.", text,
         json::array({"window_id", "text"}));
+    add("paste_text", "Send Ctrl+V to the focused target when the clipboard contains text. The app chooses formatting.",
+        window, json::array({"window_id"}));
     add("report_agent_status",
         "Explicitly report thinking or screenshot analysis, valid for 30 seconds. Never inferred from "
         "inactivity.",
@@ -410,7 +412,8 @@ json Server::invoke(std::string const &name, json const &args)
     {
         auto fresh = observe({{"window_id", args.at("window_id")},
                               {"include_screenshot", true},
-                              {"include_text", name == "element_action" || name == "type_text"}});
+                              {"include_text", name == "element_action" || name == "type_text" ||
+                                                   name == "paste_text"}});
         result["observation"] = fresh;
     }
     catch (Error const &e)

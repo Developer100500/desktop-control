@@ -810,6 +810,18 @@ json Desktop::act(std::string const &tool, json const &args)
             for (auto i = keys.rbegin(); i != keys.rend(); ++i)
                 inject({key_input(*i, KEYEVENTF_KEYUP)});
         }
+        else if (tool == "paste_text")
+        {
+            if (!IsClipboardFormatAvailable(CF_UNICODETEXT))
+                throw Error("CLIPBOARD_NO_TEXT", "Clipboard contains no text");
+            for (int key : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, int('V')})
+                if (GetAsyncKeyState(key) & 0x8000)
+                    throw Error("USER_KEY_HELD", "Release modifier keys and V before pasting");
+            if (GetForegroundWindow() != w.hwnd)
+                throw Error("FOCUS_LOST", "Focus changed before pasting", tool);
+            inject({key_input(VK_CONTROL), key_input('V'), key_input('V', KEYEVENTF_KEYUP),
+                    key_input(VK_CONTROL, KEYEVENTF_KEYUP)});
+        }
         else if (tool == "type_text")
         {
             auto text = wide(args.at("text"));

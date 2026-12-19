@@ -37,8 +37,8 @@ class Protocol(unittest.TestCase):
     def test_catalog_and_contract(self):
         # Check advertised tool contracts and inactive/unapproved startup; self is this test case.
         tools = self.call('tools/list')['result']['tools']
-        self.assertEqual(len(tools), 18)
-        self.assertEqual(len({t['name'] for t in tools}), 18)
+        self.assertEqual(len(tools), 19)
+        self.assertEqual(len({t['name'] for t in tools}), 19)
         for tool in tools:
             self.assertFalse(tool['inputSchema']['additionalProperties'])
         diagnostic = self.tool('diagnostics')
@@ -48,6 +48,15 @@ class Protocol(unittest.TestCase):
         begin = next(t for t in tools if t['name'] == 'begin_task')
         self.assertEqual(begin['inputSchema']['properties']['retry_consent']['type'], 'boolean')
         self.assertEqual(begin['inputSchema']['required'], ['title'])
+
+    def test_paste_text(self):
+        # Verify the clipboard action schema and task guard. self owns the idle MCP client.
+        tools = self.call('tools/list')['result']['tools']
+        paste = next(t for t in tools if t['name'] == 'paste_text')
+        self.assertEqual(paste['inputSchema']['required'], ['window_id'])
+        self.assertEqual(list(paste['inputSchema']['properties']), ['window_id'])
+        result = self.tool('paste_text', {'window_id':'untrusted'})
+        self.assertEqual(result['structuredContent']['error']['code'], 'TASK_REQUIRED')
 
     def test_requires_task_before_observation(self):
         result = self.tool('observe', {'window_id':'untrusted'})
