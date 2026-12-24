@@ -42,8 +42,8 @@ Example `tools/call`:
 | scroll | Same coordinates; `vertical`, `horizontal`: 120 units per wheel notch |
 | drag | `window_id`, `observation_id`, `points=[{"x":10,"y":20},…]`, `duration_ms` ≤ 5000 |
 | press_key | `window_id`, `key="Ctrl+S"` or `keys=["Ctrl","S"]` |
-| type_text | `window_id`, `text`: Unicode, max 32768 UTF-16 units |
-| paste_text | `window_id` sends Ctrl+V to the focused control. Returns `CLIPBOARD_NO_TEXT` if no text format is available. The app chooses formatting. Verify the result in the new observation. |
+| type_text | `window_id`, `text`: Unicode keystrokes, max 32768 UTF-16 units |
+| paste_text | `window_id` and optional `text`. With text, stage plain Unicode and send Ctrl+V once. Omit text to paste the current clipboard. |
 | report_agent_status | `task_id`, `phase`; for `processing_screenshot` — `observation_id` |
 
 UIA actions: `invoke`, `set_value`, `toggle`, `select`, `expand`, `collapse`, `scroll`. UIA scroll uses Windows `ScrollAmount`: 0 = large decrement, 1 = small decrement, 2 = none, 3 = large increment, 4 = small increment.
@@ -53,6 +53,24 @@ Observations contain PNG/base64 MCP image content and metadata in `structuredCon
 Observations expire after an action, geometry change, or 60 seconds by default. UIA worker restarts invalidate element references; switching windows requires a fresh `observe(include_text=true)`.
 
 Action `outcome`: `delivered` means input was sent, not that the goal was reached; `delivered_observation_failed` means the follow-up capture failed; `rejected` means no execution; `unknown` means possible partial execution and must not be retried automatically.
+
+### Clipboard paste
+
+Use `paste_text` with `text` for a block of up to 32768 UTF-16 units. Line breaks are preserved. The server backs up existing clipboard formats before staging the text and restores them while it still owns the clipboard. If another application or the user copies something in the meantime, the newer contents are kept. Owner-specific formats that cannot be backed up cause a rejection before the clipboard changes. The response's `clipboard.read_observed` indicates that a clipboard reader requested the text, and `clipboard.restoration` reports `restored`, `changed`, or `failed`. Verify insertion in the target application.
+
+### Waiting after an action
+
+`click`, `scroll`, `drag`, `press_key`, `type_text`, `paste_text`, `element_action`, and `close_window` accept an optional `wait_for` condition.
+
+```json
+{"window_id":"EDITOR_ID","text":"Title\n\nBody","wait_for":{"condition":"element_present","automation_id":"Editor","value_contains":"Body","timeout_ms":4000},"include_text":true}
+```
+
+- `element_present` and `element_absent` match an exact UI Automation `name`, `automation_id`, or both. Add `value_contains` to match a substring of its value or text. Absence requires a complete UIA scan.
+- `window_present` matches one visible native window owned by the action target with the exact `window_title`. The matched window's ID is returned in `wait.window_id`.
+- `window_closed` waits for the action target itself to close or lose its registered identity.
+
+The deadline begins after input delivery. `timeout_ms` accepts 100–10000 ms and defaults to 3500 ms. `wait.status` is separate from `outcome` and reports `matched`, `timed_out`, `unavailable`, `cancelled`, or `target_closed`. Waiting never repeats the input. With `wait_for`, set `include_screenshot` or `include_text` to request a fresh observation. A closed window yields a compact confirmation. When a new owned window matches, any requested observation targets that window. Calls without `wait_for` preserve the existing defaults.
 
 ## Window activation
 

@@ -24,9 +24,11 @@ For `click`, `scroll`, `drag`, and `element_action`, supply the current `window_
 
 Coordinate arguments are physical pixels in the observed image, not DPI-scaled desktop coordinates. Check `coordinate_mapping_valid` before coordinate actions; get another observation if mapping is invalid. The server adds `geometry.x/y` when converting image coordinates to screen coordinates. Treat `blocked_regions` as screen coordinates and avoid the indicator panel by accounting for the image geometry.
 
-Use `press_key` for keys and shortcuts and `type_text` for Unicode text. Establish the correct window and input focus first. Respect the actual limits in the schema, including maximum text length and drag duration.
+Use `press_key` for shortcuts and `type_text` when the target needs individual Unicode keystrokes. First establish the correct window and input focus. Respect the live schema's limits for text and drag duration.
 
-When the user requests text from the current clipboard, use `paste_text` with `window_id` if available. It sends Ctrl+V. Check the returned observation to confirm the app accepted the paste.
+Prefer `paste_text` with `window_id` and `text` for whole blocks of Unicode if the live schema supports the optional text parameter. Omit `text` to paste the current clipboard. For an explicitly requested Ctrl+V chord use `press_key`. Check the resulting field or wait condition to confirm the paste.
+
+When the action schema offers `wait_for` and the expected state is known, wait for an element by exact `name` or `automation_id`, for an owned window by exact `window_title`, or for the action window to close. Check both `outcome` and `wait.status`. A timeout means the action was sent but its result needs verification. Request `include_text` or `include_screenshot` if a fresh observation is needed for the next action. Use the matched `wait.window_id` to address an opened dialog.
 
 ## Stop, focus, and errors
 

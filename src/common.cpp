@@ -270,12 +270,15 @@ void Worker::spawn()
     check(AssignProcessToJobObject(job_, process_.value), "WORKER_START", "AssignProcessToJobObject failed");
     ResumeThread(thread.value);
 }
-json Worker::call(json request, unsigned timeout, bool mutation)
+json Worker::call(json request, unsigned timeout, bool mutation, bool fixed_timeout)
 {
-    // Wait for a worker; request is its payload, timeout the legacy budget, mutation marks possible side effects.
-    timeout = state_.timeout_ms(timeout);
-    if (state_.timeout_override_ms)
-        request["timeout_ms"] = state_.timeout_override_ms;
+    // Apply the global timeout only when the caller has not supplied its own deadline.
+    if (!fixed_timeout)
+    {
+        timeout = state_.timeout_ms(timeout);
+        if (state_.timeout_override_ms)
+            request["timeout_ms"] = state_.timeout_override_ms;
+    }
     if (!process_ || WaitForSingleObject(process_.value, 0) == WAIT_OBJECT_0)
         spawn();
     auto generation = state_.cancellation.load();

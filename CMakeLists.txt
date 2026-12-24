@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(desktop_control VERSION 0.1.3 LANGUAGES CXX)
+project(desktop_control VERSION 0.1.4 LANGUAGES CXX)
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Windows x64 is required")

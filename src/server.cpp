@@ -63,6 +63,28 @@ void validate(json const &schema, json const &value, std::string path = "argumen
         for (auto const &item : value)
             validate(schema["items"], item, path + "[]");
 }
+
+// Reject incomplete wait conditions before performing the associated action.
+void validate_wait(json const &wait)
+{
+    auto condition = wait.at("condition").get<std::string>();
+    bool element = condition == "element_present" || condition == "element_absent";
+    bool titledWindow = condition == "window_present";
+    bool hasName = wait.contains("name");
+    bool hasAutomationId = wait.contains("automation_id");
+    bool hasValue = wait.contains("value_contains");
+    if ((element && !hasName && !hasAutomationId) || (!element && (hasName || hasAutomationId || hasValue)) ||
+        wait.contains("window_title") != titledWindow)
+        throw Error("INVALID_ARGUMENT", "Wait for an element by name or automation_id, or for an owned window by title");
+
+    for (auto key : {"name", "automation_id", "value_contains", "window_title"})
+        if (wait.contains(key) && wait.at(key).get_ref<std::string const &>().empty())
+            throw Error("INVALID_ARGUMENT", std::string("wait_for.") + key + " must not be empty");
+
+    auto timeout = wait.value("timeout_ms", int64_t(3500));
+    if (timeout < 100 || timeout > 10000)
+        throw Error("INVALID_ARGUMENT", "wait_for.timeout_ms must be 100..10000");
+}
 } // namespace
 Server::Server()
     : indicator_(state_), job_(CreateJobObjectW(nullptr, nullptr)), desktop_(state_, job_.value),
@@ -117,6 +139,23 @@ json Server::tools()
     json coordinate = observed;
     coordinate["x"] = n;
     coordinate["y"] = n;
+    json wait = {{"type", "object"},
+                 {"description", "Wait after delivering the action. Returns a separate wait status. Desktop Control never retries the action."},
+                 {"properties", {{"condition", string_enum({"element_present", "element_absent", "window_present", "window_closed"})},
+                                  {"name", property("string", "Exact accessible element name.")},
+                                  {"automation_id", property("string", "Exact UI Automation ID.")},
+                                  {"value_contains", property("string", "Optional substring of the element value or text.")},
+                                  {"window_title", property("string", "Exact title of a visible window owned by the action target.")},
+                                  {"timeout_ms", {{"type", "integer"}, {"minimum", 100}, {"maximum", 10000}, {"default", 3500}}}}},
+                 {"required", json::array({"condition"})},
+                 {"additionalProperties", false}};
+    // Keep the legacy snapshot defaults for calls that do not request a wait.
+    auto follow_up = [&](json props) {
+        props["wait_for"] = wait;
+        props["include_screenshot"] = property("boolean", "Return a screenshot after the action. Default false with wait_for.");
+        props["include_text"] = property("boolean", "Return UI Automation after the action. Default false with wait_for.");
+        return props;
+    };
     add("begin_task", "Request permission for this connection and show indicators before capture or automation. After an unsuccessful request, retry only when the user explicitly asks, using retry_consent=true.",
         {{"title", s},
          {"retry_consent", property("boolean", "Default false. Reopen the permission dialog after a failed request only on an explicit user request; never grants permission automatically.")}},
@@ -127,7 +166,7 @@ json Server::tools()
         json::array(), true);
     add("launch_app", "Launch an absolute .exe path or packaged AUMID; requires begin_task.",
         {{"app_id", s}, {"arguments", {{"type", "array"}, {"items", s}}}}, json::array({"app_id"}));
-    add("close_window", "Request normal close; save dialogs are not dismissed.", window,
+    add("close_window", "Request normal close; save dialogs are not dismissed.", follow_up(window),
         json::array({"window_id"}));
     auto activate = window;
     activate["foreground_prompt"] = property("boolean", "Deprecated compatibility argument; never opens a per-window permission dialog.");
@@ -153,16 +192,16 @@ json Server::tools()
     action["vertical"] = i;
     add("element_action",
         "Use a UIA pattern on an element from the latest observation. Always observe after an action.",
-        action, json::array({"window_id", "observation_id", "element_id", "action"}));
+        follow_up(action), json::array({"window_id", "observation_id", "element_id", "action"}));
     auto click = coordinate;
     click["button"] = string_enum({"left", "right", "middle"});
     click["count"] = i;
     add("click", "Click screenshot pixel coordinates; requires a valid observation and unobstructed target.",
-        click, json::array({"window_id", "observation_id", "x", "y"}));
+        follow_up(click), json::array({"window_id", "observation_id", "x", "y"}));
     auto scroll = coordinate;
     scroll["vertical"] = i;
     scroll["horizontal"] = i;
-    add("scroll", "Scroll at image coordinates. Wheel deltas are Windows units: 120 per notch.", scroll,
+    add("scroll", "Scroll at image coordinates. Wheel deltas are Windows units: 120 per notch.", follow_up(scroll),
         json::array({"window_id", "observation_id", "x", "y"}));
     auto drag = observed;
     drag["points"] = {{"type", "array"},
@@ -172,19 +211,21 @@ json Server::tools()
                         {"required", json::array({"x", "y"})},
                         {"additionalProperties", false}}}};
     drag["duration_ms"] = i;
-    add("drag", "Drag through 2..1000 image points, for at most 5000 ms.", drag,
+    add("drag", "Drag through 2..1000 image points, for at most 5000 ms.", follow_up(drag),
         json::array({"window_id", "observation_id", "points"}));
     auto keys = window;
     keys["key"] = s;
     keys["keys"] = {{"type", "array"}, {"items", s}};
-    add("press_key", "Send a chord such as Ctrl+S, or an array of key names. Target must have focus.", keys,
+    add("press_key", "Send a chord such as Ctrl+S, or an array of key names. Target must have focus.", follow_up(keys),
         json::array({"window_id"}));
     auto text = window;
     text["text"] = s;
-    add("type_text", "Send literal Unicode text to the focused target window.", text,
+    add("type_text", "Enter Unicode by sending individual keystrokes to the focused target. Use paste_text for longer text.", follow_up(text),
         json::array({"window_id", "text"}));
-    add("paste_text", "Send Ctrl+V to the focused target when the clipboard contains text. The app chooses formatting.",
-        window, json::array({"window_id"}));
+    auto paste = window;
+    paste["text"] = property("string", "Optional text to paste through a temporary Unicode clipboard entry. Omit to use the current clipboard.");
+    add("paste_text", "Paste into the focused target using Ctrl+V. With text, first stage it and restore the preceding clipboard if still owned by Desktop Control.",
+        follow_up(paste), json::array({"window_id"}));
     add("report_agent_status",
         "Explicitly report thinking or screenshot analysis, valid for 30 seconds. Never inferred from "
         "inactivity.",
@@ -256,6 +297,86 @@ json Server::observe(json const &args)
     state_.set_phase("waiting_ai");
     return result;
 }
+
+// Probe the requested result without sending input or capturing screenshots between probes.
+json Server::wait_after_action(Window const &target, json const &wait, uint64_t generation)
+{
+    auto started = Clock::now();
+    auto deadline = started + std::chrono::milliseconds(wait.value("timeout_ms", 3500));
+    auto condition = wait.at("condition").get<std::string>();
+    auto result = [&](char const *status) {
+        return json{{"condition", condition}, {"status", status},
+                    {"elapsed_ms", std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count()}};
+    };
+    auto name = wait.value("name", "");
+    auto automationId = wait.value("automation_id", "");
+    auto wantedValue = wait.value("value_contains", "");
+    bool conclusiveProbe = false;
+    std::string lastError;
+
+    while (Clock::now() < deadline)
+    {
+        if (state_.cancelled(generation))
+            return result("cancelled");
+        try
+        {
+            desktop_.resolve(target.id);
+            if (condition == "window_closed")
+                conclusiveProbe = true;
+            else if (condition == "window_present")
+            {
+                auto matches = desktop_.owned_windows(target, wait.at("window_title"));
+                if (matches.size() == 1)
+                {
+                    auto found = result("matched");
+                    found["window_id"] = matches.front().at("window_id");
+                    return found;
+                }
+                conclusiveProbe = true;
+            }
+            else
+            {
+                auto budget = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+                if (budget < 30)
+                    break;
+                auto tree = uia_.call({{"operation", "observe"}, {"hwnd", reinterpret_cast<uint64_t>(target.hwnd)},
+                                       {"observation_id", uuid()}, {"timeout_ms", budget - 20}},
+                                      static_cast<unsigned>(budget), false, true);
+                bool found = std::any_of(tree["elements"].begin(), tree["elements"].end(), [&](auto const &element) {
+                    return (name.empty() || element.value("name", "") == name) &&
+                           (automationId.empty() || element.value("automation_id", "") == automationId) &&
+                           (wantedValue.empty() ||
+                            element.value("value", "").find(wantedValue) != std::string::npos ||
+                            element.value("text", "").find(wantedValue) != std::string::npos);
+                });
+                bool complete = !tree.value("truncated", true);
+                if ((condition == "element_present" && found) ||
+                    (condition == "element_absent" && !found && complete))
+                    return result("matched");
+                conclusiveProbe = complete || found;
+            }
+        }
+        catch (Error const &error)
+        {
+            if (error.code == "CANCELLED" || state_.cancelled(generation))
+                return result("cancelled");
+            if (error.code == "UNKNOWN_WINDOW" || error.code == "WINDOW_GONE")
+                return result(condition == "window_closed" ? "matched" : "target_closed");
+            lastError = error.code;
+            conclusiveProbe = false;
+        }
+
+        auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+        if (remaining > 0)
+            Sleep(static_cast<DWORD>(std::min<int64_t>(remaining, 80)));
+    }
+
+    auto final = result(conclusiveProbe ? "timed_out" : "unavailable");
+    if (!conclusiveProbe && !lastError.empty())
+        final["error_code"] = lastError;
+    return final;
+}
+
 json Server::invoke(std::string const &name, json const &args)
 {
     // Dispatch a validated tool call; name selects the tool and args contains its schema-checked inputs.
@@ -356,6 +477,15 @@ json Server::invoke(std::string const &name, json const &args)
         state_.set_phase("waiting_ai");
         return result;
     }
+    bool waiting = args.contains("wait_for");
+    Window waitTarget;
+    auto waitGeneration = state_.cancellation.load();
+    if (waiting)
+    {
+        validate_wait(args.at("wait_for"));
+        waitTarget = desktop_.resolve(args.at("window_id"));
+    }
+
     json result;
     if (name == "element_action")
     {
@@ -400,20 +530,46 @@ json Server::invoke(std::string const &name, json const &args)
     }
     else
         result = desktop_.act(name, args);
-    if (name == "close_window")
+    if (name == "close_window" && !waiting && !args.contains("include_screenshot") && !args.contains("include_text"))
     {
         result["windows"] = desktop_.list_windows();
         state_.set_phase("waiting_ai");
         return result;
     }
     state_.set_phase("verifying");
-    Sleep(100);
+    auto observationWindow = args.at("window_id").get<std::string>();
+    bool focusOnly = result.value("focus_only", false);
+    bool includeScreenshot = args.value("include_screenshot", !waiting);
+    bool includeText = args.value("include_text", !waiting &&
+                                 (name == "element_action" || name == "type_text" || name == "paste_text"));
+    if (waiting && !focusOnly)
+    {
+        auto waitResult = wait_after_action(waitTarget, args.at("wait_for"), waitGeneration);
+        auto status = waitResult.at("status").get<std::string>();
+        auto condition = waitResult.at("condition").get<std::string>();
+        if (status == "matched" && condition == "window_present")
+            observationWindow = waitResult.at("window_id").get<std::string>();
+        if (status == "cancelled" || status == "target_closed" ||
+            (status == "matched" && condition == "window_closed"))
+            includeScreenshot = includeText = false;
+        result["wait"] = std::move(waitResult);
+    }
+    else
+    {
+        Sleep(100);
+        if (focusOnly && !includeScreenshot && !includeText)
+            includeScreenshot = true;
+    }
+
+    if (!includeScreenshot && !includeText)
+    {
+        state_.set_phase("waiting_ai");
+        return result;
+    }
     try
     {
-        auto fresh = observe({{"window_id", args.at("window_id")},
-                              {"include_screenshot", true},
-                              {"include_text", name == "element_action" || name == "type_text" ||
-                                                   name == "paste_text"}});
+        auto fresh = observe({{"window_id", observationWindow},
+                              {"include_screenshot", includeScreenshot}, {"include_text", includeText}});
         result["observation"] = fresh;
     }
     catch (Error const &e)
@@ -436,7 +592,7 @@ json Server::diagnostic()
     // Report capabilities and effective wait budgets; takes no parameters.
     DWORD session{};
     ProcessIdToSessionId(GetCurrentProcessId(), &session);
-    return {{"version", "0.1.3"},      {"protocol_version", "2025-11-25"},
+    return {{"version", "0.1.4"},      {"protocol_version", "2025-11-25"},
             {"architecture", "x64"},   {"os", os_version()},
             {"session_id", session},   {"interactive_desktop", input_desktop_available()},
             {"foreground_permission", foreground_information()},
@@ -602,7 +758,7 @@ int Server::run()
                 auto requested = request.value("params", json::object()).value("protocolVersion", "");
                 result = {{"protocolVersion", "2025-11-25"},
                           {"capabilities", {{"tools", {{"listChanged", false}}}}},
-                          {"serverInfo", {{"name", "desktop-control"}, {"version", "0.1.3"}}},
+                          {"serverInfo", {{"name", "desktop-control"}, {"version", "0.1.4"}}},
                           {"instructions",
                            "Call begin_task before observation or actions. Refresh observation after "
                            "actions. Use stop to pause. Never infer thinking from inactivity."}};

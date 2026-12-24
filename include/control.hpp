@@ -146,7 +146,7 @@ class Worker
         reset();
     }
     void reset();
-    json call(json request, unsigned timeout = 5000, bool mutation = false);
+    json call(json request, unsigned timeout = 5000, bool mutation = false, bool fixed_timeout = false);
 };
 struct Window
 {
@@ -179,6 +179,7 @@ class Desktop
     {
     }
     json list_windows();
+    json owned_windows(Window const &, std::string const &);
     json list_apps();
     Window resolve(std::string const &);
     json launch(json const &, Worker &);
@@ -207,6 +208,7 @@ class Server
     void reader();
     json invoke(std::string const &, json const &);
     json observe(json const &);
+    json wait_after_action(Window const &, json const &, uint64_t);
     json tools();
 
   public:

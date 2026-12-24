@@ -1,6 +1,8 @@
 #include "control.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <ole2.h>
 #include <propkey.h>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -8,6 +10,260 @@ namespace dc
 {
 namespace
 {
+// Hold the clipboard lock only while reading or publishing clipboard formats.
+struct ClipboardLock
+{
+    bool opened;
+
+    explicit ClipboardLock(HWND owner) : opened(OpenClipboard(owner) != FALSE)
+    {
+    }
+
+    ~ClipboardLock()
+    {
+        if (opened)
+            CloseClipboard();
+    }
+};
+
+// Own a copied clipboard format until Windows takes ownership.
+struct ClipboardData
+{
+    UINT format;
+    HANDLE handle;
+
+    ClipboardData(UINT format, HANDLE handle) : format(format), handle(handle)
+    {
+    }
+
+    ClipboardData(ClipboardData const &) = delete;
+    ClipboardData &operator=(ClipboardData const &) = delete;
+
+    ClipboardData(ClipboardData &&other) noexcept
+        : format(other.format), handle(std::exchange(other.handle, nullptr))
+    {
+    }
+
+    ~ClipboardData()
+    {
+        if (!handle)
+            return;
+
+        switch (format)
+        {
+        case CF_BITMAP:
+        case CF_DSPBITMAP:
+        case CF_PALETTE:
+            DeleteObject(handle);
+            break;
+        case CF_ENHMETAFILE:
+        case CF_DSPENHMETAFILE:
+            DeleteEnhMetaFile(static_cast<HENHMETAFILE>(handle));
+            break;
+        case CF_METAFILEPICT:
+        case CF_DSPMETAFILEPICT:
+            if (auto picture = static_cast<METAFILEPICT *>(GlobalLock(handle)))
+            {
+                DeleteMetaFile(picture->hMF);
+                GlobalUnlock(handle);
+            }
+            GlobalFree(handle);
+            break;
+        default:
+            GlobalFree(handle);
+        }
+    }
+
+    // Transfer the handle to Windows only after publication succeeds.
+    bool publish()
+    {
+        if (!SetClipboardData(format, handle))
+            return false;
+        handle = nullptr;
+        return true;
+    }
+};
+
+// Duplicate the native format without retaining handles owned by another process.
+ClipboardData copy_clipboard_format(UINT format)
+{
+    if (format == CF_OWNERDISPLAY || (format >= CF_PRIVATEFIRST && format <= CF_PRIVATELAST) ||
+        (format >= CF_GDIOBJFIRST && format <= CF_GDIOBJLAST))
+        throw Error("CLIPBOARD_BACKUP_FAILED", "Clipboard contains an owner-specific format");
+
+    auto source = GetClipboardData(format);
+    check(source != nullptr, "CLIPBOARD_BACKUP_FAILED", "Cannot read an existing clipboard format");
+
+    HANDLE copy{};
+    switch (format)
+    {
+    case CF_ENHMETAFILE:
+    case CF_DSPENHMETAFILE:
+        copy = CopyEnhMetaFileW(static_cast<HENHMETAFILE>(source), nullptr);
+        break;
+    default: {
+        auto nativeFormat = format == CF_DSPBITMAP       ? CF_BITMAP
+                            : format == CF_DSPMETAFILEPICT ? CF_METAFILEPICT
+                                                           : format;
+        copy = OleDuplicateData(source, static_cast<CLIPFORMAT>(nativeFormat), GMEM_MOVEABLE);
+        break;
+    }
+    }
+    check(copy != nullptr, "CLIPBOARD_BACKUP_FAILED", "Cannot preserve an existing clipboard format");
+    return {format, copy};
+}
+
+// Allocate movable Windows clipboard data and copy the supplied bytes into it.
+ClipboardData make_clipboard_data(UINT format, void const *bytes, size_t byteCount)
+{
+    ClipboardData data(format, GlobalAlloc(GMEM_MOVEABLE, byteCount));
+    check(data.handle != nullptr, "CLIPBOARD_ALLOC", "Cannot allocate clipboard data");
+    auto buffer = GlobalLock(data.handle);
+    check(buffer != nullptr, "CLIPBOARD_ALLOC", "Cannot lock clipboard data");
+    std::memcpy(buffer, bytes, byteCount);
+    GlobalUnlock(data.handle);
+    return data;
+}
+
+// Make a temporary paste available on demand and restore the clipboard while it is still ours.
+class TemporaryPaste
+{
+    HWND owner_{};
+    ClipboardData text_;
+    std::vector<ClipboardData> backup_;
+    bool staged_{};
+    bool rendered_{};
+
+    // Windows requests the UTF-16 data while the reading application has the clipboard open.
+    static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        if (message == WM_NCCREATE)
+        {
+            auto create = reinterpret_cast<CREATESTRUCTW *>(lParam);
+            SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(create->lpCreateParams));
+        }
+        auto self = reinterpret_cast<TemporaryPaste *>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (self && message == WM_RENDERFORMAT && wParam == CF_UNICODETEXT && self->text_.handle)
+        {
+            self->rendered_ = self->text_.publish();
+            return 0;
+        }
+        return DefWindowProcW(window, message, wParam, lParam);
+    }
+
+  public:
+    // Create a message-only clipboard owner without activating an application.
+    explicit TemporaryPaste(std::wstring const &text)
+        : text_(make_clipboard_data(CF_UNICODETEXT, text.c_str(), (text.size() + 1) * sizeof(wchar_t)))
+    {
+        static auto const windowClass = [] {
+            WNDCLASSW definition{};
+            definition.lpfnWndProc = window_proc;
+            definition.hInstance = GetModuleHandleW(nullptr);
+            definition.lpszClassName = L"DesktopControlTemporaryPaste";
+            return RegisterClassW(&definition);
+        }();
+        check(windowClass != 0, "CLIPBOARD_OWNER", "Cannot register clipboard owner");
+        owner_ = CreateWindowExW(0, MAKEINTATOM(windowClass), L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr,
+                                 GetModuleHandleW(nullptr), this);
+        check(owner_ != nullptr, "CLIPBOARD_OWNER", "Cannot create clipboard owner");
+    }
+
+    // Restore on exceptions or cancellation, then release the message-only window.
+    ~TemporaryPaste()
+    {
+        if (staged_)
+            restore();
+        DestroyWindow(owner_);
+    }
+
+    // Back up every available format before changing the clipboard.
+    void stage()
+    {
+        auto excludedFormat = RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");
+        check(excludedFormat != 0, "CLIPBOARD_FORMAT", "Cannot exclude temporary text from clipboard history");
+        DWORD exclusion = 1;
+        auto excluded = make_clipboard_data(excludedFormat, &exclusion, sizeof(exclusion));
+
+        ClipboardLock lock(owner_);
+        check(lock.opened, "CLIPBOARD_BUSY", "The clipboard is in use");
+        UINT format = 0;
+        for (;;)
+        {
+            SetLastError(ERROR_SUCCESS);
+            format = EnumClipboardFormats(format);
+            if (!format)
+            {
+                check(GetLastError() == ERROR_SUCCESS, "CLIPBOARD_BACKUP_FAILED",
+                      "Cannot enumerate clipboard formats");
+                break;
+            }
+            backup_.push_back(copy_clipboard_format(format));
+        }
+
+        check(EmptyClipboard(), "CLIPBOARD_WRITE", "Cannot stage temporary text");
+        staged_ = true;
+        check(excluded.publish(), "CLIPBOARD_WRITE", "Cannot exclude temporary text from clipboard history");
+        SetClipboardData(CF_UNICODETEXT, nullptr);
+        check(IsClipboardFormatAvailable(CF_UNICODETEXT), "CLIPBOARD_WRITE", "Cannot stage temporary text");
+    }
+
+    // Pump clipboard requests until the text has been read or the delivery window expires.
+    bool wait_for_read(State const &state, uint64_t generation)
+    {
+        auto start = Clock::now();
+        MSG message{};
+        while (!state.cancelled(generation) && GetClipboardOwner() == owner_)
+        {
+            PeekMessageW(&message, owner_, 0, 0, PM_NOREMOVE);
+            auto elapsed = Clock::now() - start;
+            if ((rendered_ && elapsed >= std::chrono::milliseconds(250)) ||
+                elapsed >= std::chrono::milliseconds(1500))
+                break;
+            MsgWaitForMultipleObjectsEx(0, nullptr, 15, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE);
+        }
+        return rendered_;
+    }
+
+    // Detect a clipboard change before sending the paste shortcut.
+    bool owns_clipboard() const
+    {
+        return GetClipboardOwner() == owner_;
+    }
+
+    // Restore while holding the lock so newer clipboard contents cannot be overwritten.
+    char const *restore() noexcept
+    {
+        auto deadline = Clock::now() + std::chrono::milliseconds(500);
+        do
+        {
+            if (GetClipboardOwner() != owner_)
+            {
+                staged_ = false;
+                return "changed";
+            }
+            ClipboardLock lock(owner_);
+            if (lock.opened)
+            {
+                staged_ = false;
+                if (GetClipboardOwner() != owner_)
+                    return "changed";
+                if (!EmptyClipboard())
+                    return "failed";
+                bool restored = true;
+                for (auto &item : backup_)
+                    if (!item.publish())
+                        restored = false;
+                return restored ? "restored" : "failed";
+            }
+            MSG message{};
+            PeekMessageW(&message, owner_, 0, 0, PM_NOREMOVE);
+            Sleep(10);
+        } while (Clock::now() < deadline);
+        return "failed";
+    }
+};
+
 std::mutex registrationMutex;
 std::map<HWND, uint64_t> windowEpochs;
 std::map<std::string, std::pair<HWND, uint64_t>> registeredEpochs;
@@ -249,6 +505,30 @@ json Desktop::list_windows()
             ++it;
     return out;
 }
+// Find visible, exact-title matches in the target's native owner chain.
+json Desktop::owned_windows(Window const &owner, std::string const &windowTitle)
+{
+    auto matches = json::array();
+    for (auto const &candidate : list_windows())
+    {
+        if (candidate.value("title", "") != windowTitle || candidate.value("minimized", false) ||
+            candidate.value("elevated", false))
+            continue;
+        auto found = windows_.find(candidate.at("window_id").get<std::string>());
+        if (found == windows_.end())
+            continue;
+        for (auto parent = GetWindow(found->second.hwnd, GW_OWNER); parent; parent = GetWindow(parent, GW_OWNER))
+        {
+            if (parent == owner.hwnd)
+            {
+                matches.push_back(candidate);
+                break;
+            }
+        }
+    }
+    return matches;
+}
+
 Window Desktop::resolve(std::string const &id)
 {
     auto it = windows_.find(id);
@@ -812,15 +1092,51 @@ json Desktop::act(std::string const &tool, json const &args)
         }
         else if (tool == "paste_text")
         {
-            if (!IsClipboardFormatAvailable(CF_UNICODETEXT))
-                throw Error("CLIPBOARD_NO_TEXT", "Clipboard contains no text");
             for (int key : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, int('V')})
                 if (GetAsyncKeyState(key) & 0x8000)
                     throw Error("USER_KEY_HELD", "Release modifier keys and V before pasting");
-            if (GetForegroundWindow() != w.hwnd)
-                throw Error("FOCUS_LOST", "Focus changed before pasting", tool);
-            inject({key_input(VK_CONTROL), key_input('V'), key_input('V', KEYEVENTF_KEYUP),
-                    key_input(VK_CONTROL, KEYEVENTF_KEYUP)});
+
+            auto paste = [&] {
+                if (state_.cancelled(generation))
+                    throw Error("CANCELLED", "Paste cancelled before input", tool);
+                if (GetForegroundWindow() != w.hwnd)
+                    throw Error("FOCUS_LOST", "Focus changed before pasting", tool);
+                inject({key_input(VK_CONTROL), key_input('V'), key_input('V', KEYEVENTF_KEYUP),
+                        key_input(VK_CONTROL, KEYEVENTF_KEYUP)});
+            };
+
+            if (args.contains("text"))
+            {
+                auto input = wide(args.at("text"));
+                if (input.size() > 32768)
+                    throw Error("TEXT_LIMIT", "Text exceeds 32768 UTF-16 units");
+                if (input.empty() || input.find(L'\0') != std::wstring::npos)
+                    throw Error("INVALID_TEXT", "Text must be nonempty and contain no NUL characters");
+
+                std::wstring text;
+                text.reserve(input.size());
+                for (auto c : input)
+                {
+                    if (c == L'\n' && (text.empty() || text.back() != L'\r'))
+                        text.push_back(L'\r');
+                    text.push_back(c);
+                }
+
+                TemporaryPaste clipboard(text);
+                clipboard.stage();
+                if (!clipboard.owns_clipboard())
+                    throw Error("CLIPBOARD_CHANGED", "Clipboard changed before paste", tool);
+
+                paste();
+                auto read = clipboard.wait_for_read(state_, generation);
+                focusResult["clipboard"] = {{"read_observed", read}, {"restoration", clipboard.restore()}};
+            }
+            else
+            {
+                if (!IsClipboardFormatAvailable(CF_UNICODETEXT))
+                    throw Error("CLIPBOARD_NO_TEXT", "Clipboard contains no text");
+                paste();
+            }
         }
         else if (tool == "type_text")
         {

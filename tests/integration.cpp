@@ -345,6 +345,69 @@ json coords(std::string window, json const &obs, json const &element)
             {"x", b["x"].get<double>() - g["x"].get<double>() + b["width"].get<double>() / 2},
             {"y", b["y"].get<double>() - g["y"].get<double>() + b["height"].get<double>() / 2}};
 }
+
+// Verify the fixture receives multiline Unicode while the user's clipboard remains available.
+void paste_and_wait_test(Client &client, std::string const &window)
+{
+    auto clipboardFormats = CountClipboardFormats();
+    auto selectAll = json{{"window_id", window}, {"key", "Ctrl+A"}, {"include_screenshot", false}, {"include_text", true}};
+    auto selected = data(client.tool("press_key", selectAll));
+    if (selected.value("focus_only", false))
+    {
+        ensure(selected.contains("observation"), "verified fixture after foreground activation");
+        client.tool("press_key", selectAll);
+    }
+
+    std::string value = "Заголовок\n\nТекст 😀";
+    auto pasted = data(client.tool("paste_text", {{"window_id", window}, {"text", value}, {"include_text", true},
+                                                  {"wait_for", {{"condition", "element_present"}, {"automation_id", "101"},
+                                                                {"value_contains", "Текст 😀"}}}}));
+    ensure(pasted["wait"]["status"] == "matched", "wait for pasted value");
+    ensure(pasted["clipboard"]["read_observed"] == true, "clipboard render requested");
+    ensure(pasted["clipboard"]["restoration"] == "restored", "clipboard restored");
+    ensure(CountClipboardFormats() == clipboardFormats, "original clipboard format count restored");
+    auto observation = pasted.at("observation");
+    ensure(!observation.contains("image"), "wait returns UIA without a screenshot when requested");
+    ensure(find_element(observation, 50004).value("value", "") == "Заголовок\r\n\r\nТекст 😀",
+           "paste preserves blank lines and Unicode");
+    record("clipboard_paste_and_wait_checked");
+
+    auto timeout = data(client.tool("press_key", {{"window_id", window}, {"key", "Ctrl+A"},
+                                                   {"wait_for", {{"condition", "element_present"},
+                                                                 {"name", "Never shown"}, {"timeout_ms", 600}}}}));
+    ensure(timeout["outcome"] == "delivered" && timeout["wait"]["status"] == "timed_out",
+           "the action stays delivered when the expected state times out");
+    ensure(!timeout.contains("observation"), "wait returns a compact response by default");
+
+    observation = data(client.tool("observe", {{"window_id", window}, {"include_screenshot", false},
+                                               {"include_text", true}}));
+    auto button = find_element(observation, 50000, "103");
+    auto opened = data(client.tool("element_action",
+                                   {{"window_id", window}, {"observation_id", observation["observation_id"]},
+                                    {"element_id", button["element_id"]}, {"action", "invoke"},
+                                    {"wait_for", {{"condition", "window_present"},
+                                                  {"window_title", "Desktop Control Test Dialog"}}}}));
+    ensure(opened["wait"]["status"] == "matched" && opened["wait"]["elapsed_ms"].get<int>() >= 150,
+           "wait for the asynchronously opened owned window");
+    auto dialog = opened["wait"].at("window_id");
+    auto closed = data(client.tool("close_window", {{"window_id", dialog},
+                                                    {"wait_for", {{"condition", "window_closed"}}}}));
+    ensure(closed["outcome"] == "delivered" && closed["wait"]["status"] == "matched" &&
+               !closed.contains("observation_error"),
+           "closed window is a confirmed outcome");
+    record("action_wait_open_timeout_and_close_checked");
+}
+
+// Launch only the test fixture and retain its PID for cleanup.
+std::string launch_fixture(Client &client, std::filesystem::path const &directory, json const &config,
+                           FixtureCleanup &cleanup)
+{
+    auto path = directory / std::filesystem::path(config.value("fixture_name", "desktop-control-fixture.exe"));
+    auto launch = data(client.tool("launch_app", {{"app_id", utf8(path.wstring())}}));
+    ensure(launch["windows"].size() == 1, "one fixture window");
+    cleanup.pid = launch["pid"];
+    return launch["windows"][0]["window_id"].get<std::string>();
+}
 #include "acceptance.hpp"
 #include "foreground.hpp"
 #include "consent.hpp"
@@ -424,16 +487,13 @@ int wmain()
         {
             uwp_probe(c, results);
         }
+        else if (config.value("scenario", "fixture") == "paste_wait")
+        {
+            paste_and_wait_test(c, launch_fixture(c, directory, config, cleanup));
+        }
         else
         {
-            auto launch =
-                data(c.tool("launch_app",
-                            {{"app_id", utf8((directory / std::filesystem::path(config.value(
-                                                              "fixture_name", "desktop-control-fixture.exe")))
-                                                 .wstring())}}));
-            ensure(launch["windows"].size() == 1, "one fixture window");
-            cleanup.pid = launch["pid"];
-            auto window = launch["windows"][0]["window_id"].get<std::string>();
+            auto window = launch_fixture(c, directory, config, cleanup);
             auto first = observe(c, window);
             save_image(first, results / L"fixture-before.png");
             auto obs = data(first);

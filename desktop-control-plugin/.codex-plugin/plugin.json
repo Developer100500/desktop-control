@@ -1,6 +1,6 @@
 {
   "name": "desktop-control",
-  "version": "0.1.0",
+  "version": "0.1.4",
   "description": "Control Windows desktop applications through the existing local Desktop Control MCP server.",
   "author": {
     "name": "admin"

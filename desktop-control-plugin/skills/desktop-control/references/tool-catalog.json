@@ -1,7 +1,7 @@
 {
   "serverInfo": {
     "name": "desktop-control",
-    "version": "0.1.3"
+    "version": "0.1.4"
   },
   "tools": [
     {
@@ -117,6 +117,55 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "include_screenshot": {
+            "description": "Return a screenshot after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
+          "include_text": {
+            "description": "Return UI Automation after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
+          "wait_for": {
+            "additionalProperties": false,
+            "description": "Wait after delivering the action. Returns a separate wait status. Desktop Control never retries the action.",
+            "properties": {
+              "automation_id": {
+                "description": "Exact UI Automation ID.",
+                "type": "string"
+              },
+              "condition": {
+                "enum": [
+                  "element_present",
+                  "element_absent",
+                  "window_present",
+                  "window_closed"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "description": "Exact accessible element name.",
+                "type": "string"
+              },
+              "timeout_ms": {
+                "default": 3500,
+                "maximum": 10000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "value_contains": {
+                "description": "Optional substring of the element value or text.",
+                "type": "string"
+              },
+              "window_title": {
+                "description": "Exact title of a visible window owned by the action target.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition"
+            ],
+            "type": "object"
+          },
           "window_id": {
             "type": "string"
           }
@@ -231,6 +280,14 @@
           "horizontal": {
             "type": "integer"
           },
+          "include_screenshot": {
+            "description": "Return a screenshot after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
+          "include_text": {
+            "description": "Return UI Automation after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
           "observation_id": {
             "type": "string"
           },
@@ -239,6 +296,47 @@
           },
           "vertical": {
             "type": "integer"
+          },
+          "wait_for": {
+            "additionalProperties": false,
+            "description": "Wait after delivering the action. Returns a separate wait status. Desktop Control never retries the action.",
+            "properties": {
+              "automation_id": {
+                "description": "Exact UI Automation ID.",
+                "type": "string"
+              },
+              "condition": {
+                "enum": [
+                  "element_present",
+                  "element_absent",
+                  "window_present",
+                  "window_closed"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "description": "Exact accessible element name.",
+                "type": "string"
+              },
+              "timeout_ms": {
+                "default": 3500,
+                "maximum": 10000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "value_contains": {
+                "description": "Optional substring of the element value or text.",
+                "type": "string"
+              },
+              "window_title": {
+                "description": "Exact title of a visible window owned by the action target.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition"
+            ],
+            "type": "object"
           },
           "window_id": {
             "type": "string"
@@ -276,8 +374,57 @@
           "count": {
             "type": "integer"
           },
+          "include_screenshot": {
+            "description": "Return a screenshot after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
+          "include_text": {
+            "description": "Return UI Automation after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
           "observation_id": {
             "type": "string"
+          },
+          "wait_for": {
+            "additionalProperties": false,
+            "description": "Wait after delivering the action. Returns a separate wait status. Desktop Control never retries the action.",
+            "properties": {
+              "automation_id": {
+                "description": "Exact UI Automation ID.",
+                "type": "string"
+              },
+              "condition": {
+                "enum": [
+                  "element_present",
+                  "element_absent",
+                  "window_present",
+                  "window_closed"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "description": "Exact accessible element name.",
+                "type": "string"
+              },
+              "timeout_ms": {
+                "default": 3500,
+                "maximum": 10000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "value_contains": {
+                "description": "Optional substring of the element value or text.",
+                "type": "string"
+              },
+              "window_title": {
+                "description": "Exact title of a visible window owned by the action target.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition"
+            ],
+            "type": "object"
           },
           "window_id": {
             "type": "string"
@@ -313,11 +460,60 @@
           "horizontal": {
             "type": "integer"
           },
+          "include_screenshot": {
+            "description": "Return a screenshot after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
+          "include_text": {
+            "description": "Return UI Automation after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
           "observation_id": {
             "type": "string"
           },
           "vertical": {
             "type": "integer"
+          },
+          "wait_for": {
+            "additionalProperties": false,
+            "description": "Wait after delivering the action. Returns a separate wait status. Desktop Control never retries the action.",
+            "properties": {
+              "automation_id": {
+                "description": "Exact UI Automation ID.",
+                "type": "string"
+              },
+              "condition": {
+                "enum": [
+                  "element_present",
+                  "element_absent",
+                  "window_present",
+                  "window_closed"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "description": "Exact accessible element name.",
+                "type": "string"
+              },
+              "timeout_ms": {
+                "default": 3500,
+                "maximum": 10000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "value_contains": {
+                "description": "Optional substring of the element value or text.",
+                "type": "string"
+              },
+              "window_title": {
+                "description": "Exact title of a visible window owned by the action target.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition"
+            ],
+            "type": "object"
           },
           "window_id": {
             "type": "string"
@@ -353,6 +549,14 @@
           "duration_ms": {
             "type": "integer"
           },
+          "include_screenshot": {
+            "description": "Return a screenshot after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
+          "include_text": {
+            "description": "Return UI Automation after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
           "observation_id": {
             "type": "string"
           },
@@ -374,6 +578,47 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "wait_for": {
+            "additionalProperties": false,
+            "description": "Wait after delivering the action. Returns a separate wait status. Desktop Control never retries the action.",
+            "properties": {
+              "automation_id": {
+                "description": "Exact UI Automation ID.",
+                "type": "string"
+              },
+              "condition": {
+                "enum": [
+                  "element_present",
+                  "element_absent",
+                  "window_present",
+                  "window_closed"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "description": "Exact accessible element name.",
+                "type": "string"
+              },
+              "timeout_ms": {
+                "default": 3500,
+                "maximum": 10000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "value_contains": {
+                "description": "Optional substring of the element value or text.",
+                "type": "string"
+              },
+              "window_title": {
+                "description": "Exact title of a visible window owned by the action target.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition"
+            ],
+            "type": "object"
           },
           "window_id": {
             "type": "string"
@@ -399,6 +644,14 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "include_screenshot": {
+            "description": "Return a screenshot after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
+          "include_text": {
+            "description": "Return UI Automation after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
           "key": {
             "type": "string"
           },
@@ -407,6 +660,47 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "wait_for": {
+            "additionalProperties": false,
+            "description": "Wait after delivering the action. Returns a separate wait status. Desktop Control never retries the action.",
+            "properties": {
+              "automation_id": {
+                "description": "Exact UI Automation ID.",
+                "type": "string"
+              },
+              "condition": {
+                "enum": [
+                  "element_present",
+                  "element_absent",
+                  "window_present",
+                  "window_closed"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "description": "Exact accessible element name.",
+                "type": "string"
+              },
+              "timeout_ms": {
+                "default": 3500,
+                "maximum": 10000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "value_contains": {
+                "description": "Optional substring of the element value or text.",
+                "type": "string"
+              },
+              "window_title": {
+                "description": "Exact title of a visible window owned by the action target.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition"
+            ],
+            "type": "object"
           },
           "window_id": {
             "type": "string"
@@ -426,12 +720,61 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Send literal Unicode text to the focused target window.",
+      "description": "Enter Unicode by sending individual keystrokes to the focused target. Use paste_text for longer text.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "include_screenshot": {
+            "description": "Return a screenshot after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
+          "include_text": {
+            "description": "Return UI Automation after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
           "text": {
             "type": "string"
+          },
+          "wait_for": {
+            "additionalProperties": false,
+            "description": "Wait after delivering the action. Returns a separate wait status. Desktop Control never retries the action.",
+            "properties": {
+              "automation_id": {
+                "description": "Exact UI Automation ID.",
+                "type": "string"
+              },
+              "condition": {
+                "enum": [
+                  "element_present",
+                  "element_absent",
+                  "window_present",
+                  "window_closed"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "description": "Exact accessible element name.",
+                "type": "string"
+              },
+              "timeout_ms": {
+                "default": 3500,
+                "maximum": 10000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "value_contains": {
+                "description": "Optional substring of the element value or text.",
+                "type": "string"
+              },
+              "window_title": {
+                "description": "Exact title of a visible window owned by the action target.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition"
+            ],
+            "type": "object"
           },
           "window_id": {
             "type": "string"
@@ -452,10 +795,63 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Send Ctrl+V to the focused target when the clipboard contains text. The app chooses formatting.",
+      "description": "Paste into the focused target using Ctrl+V. With text, first stage it and restore the preceding clipboard if still owned by Desktop Control.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "include_screenshot": {
+            "description": "Return a screenshot after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
+          "include_text": {
+            "description": "Return UI Automation after the action. Default false with wait_for.",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "Optional text to paste through a temporary Unicode clipboard entry. Omit to use the current clipboard.",
+            "type": "string"
+          },
+          "wait_for": {
+            "additionalProperties": false,
+            "description": "Wait after delivering the action. Returns a separate wait status. Desktop Control never retries the action.",
+            "properties": {
+              "automation_id": {
+                "description": "Exact UI Automation ID.",
+                "type": "string"
+              },
+              "condition": {
+                "enum": [
+                  "element_present",
+                  "element_absent",
+                  "window_present",
+                  "window_closed"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "description": "Exact accessible element name.",
+                "type": "string"
+              },
+              "timeout_ms": {
+                "default": 3500,
+                "maximum": 10000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "value_contains": {
+                "description": "Optional substring of the element value or text.",
+                "type": "string"
+              },
+              "window_title": {
+                "description": "Exact title of a visible window owned by the action target.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition"
+            ],
+            "type": "object"
+          },
           "window_id": {
             "type": "string"
           }

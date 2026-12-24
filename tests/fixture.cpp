@@ -1,6 +1,7 @@
 #include <windows.h>
 HWND editor;
 WNDPROC originalEdit;
+constexpr UINT_PTR dialogTimer = 1;
 LRESULT CALLBACK edit_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     if (m == WM_KEYDOWN && w == 'A' && (GetKeyState(VK_CONTROL) & 0x8000))
@@ -10,6 +11,7 @@ LRESULT CALLBACK edit_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     }
     return CallWindowProcW(originalEdit, h, m, w, l);
 }
+// Provide an asynchronously opened, owned window for wait-condition tests.
 LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l)
 {
     switch (msg)
@@ -26,6 +28,8 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l)
                                  480, 120, h, (HMENU)101, GetModuleHandleW(nullptr), nullptr);
         CreateWindowW(L"BUTTON", L"Test button", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 20, 155, 140, 32, h,
                       (HMENU)102, GetModuleHandleW(nullptr), nullptr);
+        CreateWindowW(L"BUTTON", L"Open test dialog", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 180, 155, 160, 32,
+                      h, (HMENU)103, GetModuleHandleW(nullptr), nullptr);
         originalEdit = reinterpret_cast<WNDPROC>(
             SetWindowLongPtrW(editor, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(edit_proc)));
         SetFocus(editor);
@@ -33,6 +37,17 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l)
     case WM_COMMAND:
         if (LOWORD(w) == 102)
             SetWindowTextW(editor, L"Button invoked");
+        if (LOWORD(w) == 103)
+            SetTimer(h, dialogTimer, 350, nullptr);
+        return 0;
+    case WM_TIMER:
+        if (w == dialogTimer)
+        {
+            KillTimer(h, dialogTimer);
+            CreateWindowExW(0, L"STATIC", L"Desktop Control Test Dialog",
+                            WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 220, 310, 260, 100,
+                            h, nullptr, GetModuleHandleW(nullptr), nullptr);
+        }
         return 0;
     case WM_PAINT: {
         PAINTSTRUCT ps{};

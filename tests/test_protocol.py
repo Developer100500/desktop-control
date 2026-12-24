@@ -54,9 +54,24 @@ class Protocol(unittest.TestCase):
         tools = self.call('tools/list')['result']['tools']
         paste = next(t for t in tools if t['name'] == 'paste_text')
         self.assertEqual(paste['inputSchema']['required'], ['window_id'])
-        self.assertEqual(list(paste['inputSchema']['properties']), ['window_id'])
+        self.assertEqual(paste['inputSchema']['properties']['text']['type'], 'string')
         result = self.tool('paste_text', {'window_id':'untrusted'})
         self.assertEqual(result['structuredContent']['error']['code'], 'TASK_REQUIRED')
+        result = self.tool('paste_text', {'window_id':'untrusted', 'text':'Заголовок\n\nТекст 😀'})
+        self.assertEqual(result['structuredContent']['error']['code'], 'TASK_REQUIRED')
+
+    def test_action_follow_up_contract(self):
+        # Both ordinary and waiting actions use the same permission gate.
+        tools = self.call('tools/list')['result']['tools']
+        for name in ('click', 'press_key', 'paste_text', 'close_window'):
+            properties = next(t for t in tools if t['name'] == name)['inputSchema']['properties']
+            self.assertEqual(properties['wait_for']['required'], ['condition'])
+            self.assertEqual(properties['wait_for']['properties']['timeout_ms']['maximum'], 10000)
+            self.assertEqual(properties['include_screenshot']['type'], 'boolean')
+        args = {'window_id':'untrusted', 'key':'Enter', 'wait_for':{'condition':'window_closed'}}
+        self.assertEqual(self.tool('press_key', args)['structuredContent']['error']['code'], 'TASK_REQUIRED')
+        args['wait_for']['condition'] = 'invented'
+        self.assertEqual(self.tool('press_key', args)['structuredContent']['error']['code'], 'INVALID_ARGUMENT')
 
     def test_requires_task_before_observation(self):
         result = self.tool('observe', {'window_id':'untrusted'})
@@ -134,7 +149,7 @@ class Protocol(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         diagnostic = json.loads(result.stdout)
         self.assertEqual(diagnostic['state']['language'], 'ru')
-        self.assertEqual(diagnostic['version'], '0.1.3')
+        self.assertEqual(diagnostic['version'], '0.1.4')
         self.assertTrue(all(value == 300000 for value in diagnostic['timeouts'].values()))
         baseline = self.tool('diagnostics')['structuredContent']['timeouts']
         self.assertIsNone(baseline['override_ms'])
