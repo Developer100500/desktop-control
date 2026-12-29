@@ -1,6 +1,6 @@
 param(
     [string]$ConfigPath = '',
-    [string]$PluginKey = 'desktop-control@created-by-me-remote'
+    [string]$PluginKey = 'desktop-control@amir'
 )
 $ErrorActionPreference = 'Stop'
 if (-not $ConfigPath) {

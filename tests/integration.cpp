@@ -512,6 +512,22 @@ int wmain()
             obs = set["observation"];
             ensure(find_element(obs, 50004).value("value", "") == value, "UIA Unicode value");
             record("uia_unicode_set_value");
+            auto located = data(c.tool("find_element", {{"window_id", window}, {"automation_id", "101"},
+                                                        {"control_type", 50004}}));
+            auto ref = json{{"window_id", window}, {"element_id", located.at("element_id")}};
+            ensure(data(c.tool("get_element", ref)).at("value") == value, "Read by locator");
+            auto update = ref;
+            update.update({{"action", "set_value"}, {"value", "updated"}});
+            auto compact = data(c.tool("element_action", update));
+            ensure(!compact.contains("observation"), "Locator action should skip full observation");
+            ensure(data(c.tool("get_element", ref)).at("value") == "updated", "Read after locator action");
+            ensure(data(c.tool("get_element", {{"window_id", window}, {"element_id", edit["element_id"]}}))
+                       .at("value") == "updated", "Live ID from first observation");
+            update["value"] = value;
+            update["include_text"] = true;
+            update["include_screenshot"] = true;
+            obs = data(c.tool("element_action", update)).at("observation");
+            record("reusable_uia_references");
             edit = find_element(obs, 50004);
             auto click = coords(window, obs, edit);
             auto clicked = data(c.tool("click", click));

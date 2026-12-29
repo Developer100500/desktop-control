@@ -28,7 +28,65 @@
         ],
         "type": "object"
       },
-      "name": "begin_task"
+      "name": "begin_task",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "active",
+              "paused",
+              "task_id",
+              "phase"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "session_authorized": {
+            "type": "boolean"
+          },
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -44,7 +102,65 @@
         "required": [],
         "type": "object"
       },
-      "name": "end_task"
+      "name": "end_task",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "active",
+              "paused",
+              "task_id",
+              "phase"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "session_authorized": {
+            "type": "boolean"
+          },
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -60,7 +176,46 @@
         "required": [],
         "type": "object"
       },
-      "name": "list_apps"
+      "name": "list_apps",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "apps"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "apps": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -76,7 +231,46 @@
         "required": [],
         "type": "object"
       },
-      "name": "list_windows"
+      "name": "list_windows",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "windows"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "windows": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -104,7 +298,54 @@
         ],
         "type": "object"
       },
-      "name": "launch_app"
+      "name": "launch_app",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "pid",
+              "windows",
+              "outcome"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "windows": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -175,7 +416,83 @@
         ],
         "type": "object"
       },
-      "name": "close_window"
+      "name": "close_window",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "outcome"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "action_performed": {
+            "type": "boolean"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "focus_only": {
+            "type": "boolean"
+          },
+          "observation": {
+            "type": "object"
+          },
+          "observation_error": {
+            "type": "object"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "wait": {
+            "properties": {
+              "condition": {
+                "type": "string"
+              },
+              "elapsed_ms": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition",
+              "status",
+              "elapsed_ms"
+            ],
+            "type": "object"
+          },
+          "window_id": {
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -214,7 +531,83 @@
         ],
         "type": "object"
       },
-      "name": "activate_window"
+      "name": "activate_window",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "outcome"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "action_performed": {
+            "type": "boolean"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "focus_only": {
+            "type": "boolean"
+          },
+          "observation": {
+            "type": "object"
+          },
+          "observation_error": {
+            "type": "object"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "wait": {
+            "properties": {
+              "condition": {
+                "type": "string"
+              },
+              "elapsed_ms": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition",
+              "status",
+              "elapsed_ms"
+            ],
+            "type": "object"
+          },
+          "window_id": {
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -249,7 +642,505 @@
         ],
         "type": "object"
       },
-      "name": "observe"
+      "name": "observe",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "window_id",
+              "observation_id",
+              "observed_at_utc",
+              "geometry",
+              "dpi",
+              "coordinate_mapping_valid"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "accessibility": {
+            "properties": {
+              "elements": {
+                "items": {
+                  "properties": {
+                    "automation_id": {
+                      "type": "string"
+                    },
+                    "bounds": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "height": {
+                              "type": "integer"
+                            },
+                            "width": {
+                              "type": "integer"
+                            },
+                            "x": {
+                              "type": "integer"
+                            },
+                            "y": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "y",
+                            "width",
+                            "height"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "control_type": {
+                      "type": "integer"
+                    },
+                    "depth": {
+                      "type": "integer"
+                    },
+                    "element_id": {
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "focused": {
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "parent_id": {
+                      "type": "string"
+                    },
+                    "password": {
+                      "type": "boolean"
+                    },
+                    "patterns": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "element_id",
+                    "name",
+                    "automation_id",
+                    "control_type",
+                    "enabled",
+                    "focused",
+                    "password",
+                    "patterns"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "observation_id": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "observation_id",
+              "truncated",
+              "elements"
+            ],
+            "type": "object"
+          },
+          "blocked_regions": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "coordinate_mapping_valid": {
+            "type": "boolean"
+          },
+          "dpi": {
+            "type": "integer"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "geometry": {
+            "properties": {
+              "height": {
+                "type": "integer"
+              },
+              "width": {
+                "type": "integer"
+              },
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "type": "object"
+          },
+          "image": {
+            "properties": {
+              "backend": {
+                "type": "string"
+              },
+              "height": {
+                "type": "integer"
+              },
+              "mime_type": {
+                "type": "string"
+              },
+              "timings_ms": {
+                "type": "object"
+              },
+              "width": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "width",
+              "height",
+              "mime_type"
+            ],
+            "type": "object"
+          },
+          "image_to_screen": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "observation_id": {
+            "type": "string"
+          },
+          "observed_at_utc": {
+            "type": "string"
+          },
+          "steady_ms": {
+            "type": "integer"
+          },
+          "window_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Find exactly one UIA descendant by one or more exact filters. The returned element_id re-runs the locator on each use within this window and task.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "minProperties": 2,
+        "properties": {
+          "automation_id": {
+            "description": "Exact UIA AutomationId.",
+            "type": "string"
+          },
+          "control_type": {
+            "description": "UIA ControlType ID, e.g. 50000 for Button.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Exact UIA name.",
+            "type": "string"
+          },
+          "window_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_id"
+        ],
+        "type": "object"
+      },
+      "name": "find_element",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "element_id",
+              "name",
+              "automation_id",
+              "control_type",
+              "enabled",
+              "focused",
+              "password",
+              "patterns"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "automation_id": {
+            "type": "string"
+          },
+          "bounds": {
+            "anyOf": [
+              {
+                "properties": {
+                  "height": {
+                    "type": "integer"
+                  },
+                  "width": {
+                    "type": "integer"
+                  },
+                  "x": {
+                    "type": "integer"
+                  },
+                  "y": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "control_type": {
+            "type": "integer"
+          },
+          "depth": {
+            "type": "integer"
+          },
+          "element_id": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "focused": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": "string"
+          },
+          "password": {
+            "type": "boolean"
+          },
+          "patterns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read current properties of one UIA element from find_element or observe.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "element_id": {
+            "type": "string"
+          },
+          "window_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_id",
+          "element_id"
+        ],
+        "type": "object"
+      },
+      "name": "get_element",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "element_id",
+              "name",
+              "automation_id",
+              "control_type",
+              "enabled",
+              "focused",
+              "password",
+              "patterns"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "automation_id": {
+            "type": "string"
+          },
+          "bounds": {
+            "anyOf": [
+              {
+                "properties": {
+                  "height": {
+                    "type": "integer"
+                  },
+                  "width": {
+                    "type": "integer"
+                  },
+                  "x": {
+                    "type": "integer"
+                  },
+                  "y": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "control_type": {
+            "type": "integer"
+          },
+          "depth": {
+            "type": "integer"
+          },
+          "element_id": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "focused": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": "string"
+          },
+          "password": {
+            "type": "boolean"
+          },
+          "patterns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -258,7 +1149,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Use a UIA pattern on an element from the latest observation. Always observe after an action.",
+      "description": "Use a UIA element_id from observe or find_element. Omit observation_id for reusable IDs and no default snapshot. Verify the result.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -344,13 +1235,88 @@
         },
         "required": [
           "window_id",
-          "observation_id",
           "element_id",
           "action"
         ],
         "type": "object"
       },
-      "name": "element_action"
+      "name": "element_action",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "outcome"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "action_performed": {
+            "type": "boolean"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "focus_only": {
+            "type": "boolean"
+          },
+          "observation": {
+            "type": "object"
+          },
+          "observation_error": {
+            "type": "object"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "wait": {
+            "properties": {
+              "condition": {
+                "type": "string"
+              },
+              "elapsed_ms": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition",
+              "status",
+              "elapsed_ms"
+            ],
+            "type": "object"
+          },
+          "window_id": {
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -444,7 +1410,83 @@
         ],
         "type": "object"
       },
-      "name": "click"
+      "name": "click",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "outcome"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "action_performed": {
+            "type": "boolean"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "focus_only": {
+            "type": "boolean"
+          },
+          "observation": {
+            "type": "object"
+          },
+          "observation_error": {
+            "type": "object"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "wait": {
+            "properties": {
+              "condition": {
+                "type": "string"
+              },
+              "elapsed_ms": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition",
+              "status",
+              "elapsed_ms"
+            ],
+            "type": "object"
+          },
+          "window_id": {
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -533,7 +1575,83 @@
         ],
         "type": "object"
       },
-      "name": "scroll"
+      "name": "scroll",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "outcome"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "action_performed": {
+            "type": "boolean"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "focus_only": {
+            "type": "boolean"
+          },
+          "observation": {
+            "type": "object"
+          },
+          "observation_error": {
+            "type": "object"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "wait": {
+            "properties": {
+              "condition": {
+                "type": "string"
+              },
+              "elapsed_ms": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition",
+              "status",
+              "elapsed_ms"
+            ],
+            "type": "object"
+          },
+          "window_id": {
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -631,7 +1749,83 @@
         ],
         "type": "object"
       },
-      "name": "drag"
+      "name": "drag",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "outcome"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "action_performed": {
+            "type": "boolean"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "focus_only": {
+            "type": "boolean"
+          },
+          "observation": {
+            "type": "object"
+          },
+          "observation_error": {
+            "type": "object"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "wait": {
+            "properties": {
+              "condition": {
+                "type": "string"
+              },
+              "elapsed_ms": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition",
+              "status",
+              "elapsed_ms"
+            ],
+            "type": "object"
+          },
+          "window_id": {
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -711,7 +1905,83 @@
         ],
         "type": "object"
       },
-      "name": "press_key"
+      "name": "press_key",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "outcome"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "action_performed": {
+            "type": "boolean"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "focus_only": {
+            "type": "boolean"
+          },
+          "observation": {
+            "type": "object"
+          },
+          "observation_error": {
+            "type": "object"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "wait": {
+            "properties": {
+              "condition": {
+                "type": "string"
+              },
+              "elapsed_ms": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition",
+              "status",
+              "elapsed_ms"
+            ],
+            "type": "object"
+          },
+          "window_id": {
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -786,7 +2056,83 @@
         ],
         "type": "object"
       },
-      "name": "type_text"
+      "name": "type_text",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "outcome"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "action_performed": {
+            "type": "boolean"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "focus_only": {
+            "type": "boolean"
+          },
+          "observation": {
+            "type": "object"
+          },
+          "observation_error": {
+            "type": "object"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "wait": {
+            "properties": {
+              "condition": {
+                "type": "string"
+              },
+              "elapsed_ms": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition",
+              "status",
+              "elapsed_ms"
+            ],
+            "type": "object"
+          },
+          "window_id": {
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -861,7 +2207,83 @@
         ],
         "type": "object"
       },
-      "name": "paste_text"
+      "name": "paste_text",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "outcome"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "action_performed": {
+            "type": "boolean"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "focus_only": {
+            "type": "boolean"
+          },
+          "observation": {
+            "type": "object"
+          },
+          "observation_error": {
+            "type": "object"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "wait": {
+            "properties": {
+              "condition": {
+                "type": "string"
+              },
+              "elapsed_ms": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition",
+              "status",
+              "elapsed_ms"
+            ],
+            "type": "object"
+          },
+          "window_id": {
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -894,7 +2316,50 @@
         ],
         "type": "object"
       },
-      "name": "report_agent_status"
+      "name": "report_agent_status",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "accepted",
+              "phase"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "ttl_seconds": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -910,7 +2375,65 @@
         "required": [],
         "type": "object"
       },
-      "name": "stop"
+      "name": "stop",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "active",
+              "paused",
+              "task_id",
+              "phase"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "session_authorized": {
+            "type": "boolean"
+          },
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -926,7 +2449,65 @@
         "required": [],
         "type": "object"
       },
-      "name": "resume"
+      "name": "resume",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "active",
+              "paused",
+              "task_id",
+              "phase"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "session_authorized": {
+            "type": "boolean"
+          },
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "annotations": {
@@ -942,7 +2523,78 @@
         "required": [],
         "type": "object"
       },
-      "name": "diagnostics"
+      "name": "diagnostics",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "required": [
+              "version",
+              "protocol_version",
+              "state",
+              "timeouts"
+            ]
+          },
+          {
+            "required": [
+              "error",
+              "outcome"
+            ]
+          }
+        ],
+        "properties": {
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "protocol_version": {
+            "type": "string"
+          },
+          "state": {
+            "properties": {
+              "active": {
+                "type": "boolean"
+              },
+              "paused": {
+                "type": "boolean"
+              },
+              "phase": {
+                "type": "string"
+              },
+              "session_authorized": {
+                "type": "boolean"
+              },
+              "task_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "active",
+              "paused",
+              "task_id",
+              "phase"
+            ],
+            "type": "object"
+          },
+          "timeouts": {
+            "type": "object"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
     }
   ]
 }

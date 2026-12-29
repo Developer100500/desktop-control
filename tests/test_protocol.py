@@ -37,10 +37,12 @@ class Protocol(unittest.TestCase):
     def test_catalog_and_contract(self):
         # Check advertised tool contracts and inactive/unapproved startup; self is this test case.
         tools = self.call('tools/list')['result']['tools']
-        self.assertEqual(len(tools), 19)
-        self.assertEqual(len({t['name'] for t in tools}), 19)
+        self.assertEqual(len(tools), 21)
+        self.assertEqual(len({t['name'] for t in tools}), 21)
         for tool in tools:
             self.assertFalse(tool['inputSchema']['additionalProperties'])
+            self.assertEqual(tool['outputSchema']['type'], 'object')
+            self.assertIn('error', tool['outputSchema']['properties'])
         diagnostic = self.tool('diagnostics')
         self.assertFalse(diagnostic['isError'])
         self.assertFalse(diagnostic['structuredContent']['state']['active'])
@@ -48,6 +50,26 @@ class Protocol(unittest.TestCase):
         begin = next(t for t in tools if t['name'] == 'begin_task')
         self.assertEqual(begin['inputSchema']['properties']['retry_consent']['type'], 'boolean')
         self.assertEqual(begin['inputSchema']['required'], ['title'])
+
+    def test_element_contract(self):
+        # Check reusable IDs and legacy observation support. self owns the idle MCP server.
+        tools = {t['name']: t for t in self.call('tools/list')['result']['tools']}
+        props = tools['observe']['outputSchema']['properties']
+        item = props['accessibility']['properties']['elements']['items']
+        for name in ('find_element', 'get_element'):
+            self.assertTrue(tools[name]['annotations']['readOnlyHint'])
+            self.assertIn('element_id', tools[name]['outputSchema']['properties'])
+            self.assertEqual(item['properties']['patterns'], tools[name]['outputSchema']['properties']['patterns'])
+        self.assertEqual(self.tool('find_element', {'window_id':'x'})['structuredContent']['error']['code'],
+                         'INVALID_ARGUMENT')
+        schema = tools['element_action']['inputSchema']
+        self.assertIn('observation_id', schema['properties'])
+        self.assertNotIn('observation_id', schema['required'])
+        for name, args in [('find_element', {'automation_id':'123'}),
+                           ('get_element', {'element_id':'missing'}),
+                           ('element_action', {'element_id':'missing', 'action':'invoke'})]:
+            result = self.tool(name, dict(args, window_id='untrusted'))
+            self.assertEqual(result['structuredContent']['error']['code'], 'TASK_REQUIRED')
 
     def test_paste_text(self):
         # Verify the clipboard action schema and task guard. self owns the idle MCP client.

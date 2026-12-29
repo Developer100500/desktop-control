@@ -12,15 +12,16 @@ Use the connected desktop-control MCP server to carry out the user's desktop tas
 1. Call `begin_task` with a short, clear `title` describing the requested work. The first call opens a native permission dialog covering screenshots, UIA, mouse and keyboard until this MCP connection closes. Let the user approve it; never click the real permission dialog yourself. Keep the returned task identifier. The server must display its indicator before observing or acting.
 2. Find the target through `list_apps` or `list_windows`. Use returned `app_id` and `window_id`, never guessed handles. Launch an app only when needed for the user's task, using `launch_app` with a known absolute executable path or returned AUMID.
 3. Activate the chosen window with `activate_window` when needed. Read the result before continuing.
-4. Call `observe` for that window with `include_screenshot=true`; also set `include_text=true` when UI Automation elements will help. Inspect the actual image and metadata.
+4. Call `observe` for the target window with `include_screenshot=false` and `include_text=true` to inspect its accessibility tree. Prefer UI Automation for interacting with elements when it provides enough information.
+Consider the window's UI technology and the complexity of the task. If the accessibility tree is incomplete, does not expose the required elements, or lacks information needed for visual verification, request a screenshot and use visual analysis as needed.
 
 ## Act and verify
 
-Prefer an appropriate `element_action` on an element from the fresh UIA tree. Use visual coordinates for controls that UIA does not expose. Use only arguments and action values present in the current schemas.
+Use `find_element` when you know exact UIA filters (`automation_id`, `name`, numeric `control_type`). Prefer stable, specific filters. The server requires one match and resolves it again on each use, so a replacement control can match. Narrow ambiguous searches. For unfamiliar interfaces, inspect the UIA tree.
 
-Perform one action, then inspect the returned fresh observation before choosing the next action. If the action does not provide a usable observation, call `observe` again. Confirm the intended app result: an `outcome` of `delivered` only means input was sent.
+Pass `window_id` and `element_id` from either lookup or UIA observation to `get_element` for current properties and `element_action` for interaction. Omit `observation_id` for reusable references and compact replies. IDs from an observation refer to live objects and may go stale. After a stale reference or worker restart, look up the control again. On older servers follow the advertised required inputs.
 
-For `click`, `scroll`, `drag`, and `element_action`, supply the current `window_id` and `observation_id` required by the tool. UIA actions also use an `element_id` from that observation. Never reuse an observation after an action, geometry change, worker restart, expiry, or switching the target window. When returning to a window for UIA, refresh with `include_text=true`.
+Verify each action through `get_element`, `wait_for` or a fresh observation. A delivered action does not guarantee the intended result. Use visual coordinates for controls that UIA does not expose. For `click`, `scroll` and `drag` always supply the current `window_id` and `observation_id`. Never reuse a snapshot after an action, geometry change or expiry.
 
 Coordinate arguments are physical pixels in the observed image, not DPI-scaled desktop coordinates. Check `coordinate_mapping_valid` before coordinate actions; get another observation if mapping is invalid. The server adds `geometry.x/y` when converting image coordinates to screen coordinates. Treat `blocked_regions` as screen coordinates and avoid the indicator panel by accounting for the image geometry.
 

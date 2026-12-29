@@ -5,9 +5,80 @@ namespace dc
 namespace
 {
 winrt::com_ptr<IUIAutomation> automation;
-std::map<std::string, winrt::com_ptr<IUIAutomationElement>> elements;
-std::string snapshot;
-HWND snapshot_window{};
+using Element = winrt::com_ptr<IUIAutomationElement>;
+struct Reference
+{
+    HWND hwnd;
+    std::string windowId;
+    std::string observation;
+    Element element;
+    json locator;
+};
+std::map<std::string, Reference> registry;
+std::deque<std::string> insertionOrder;
+
+// Retain ref in this task's UIA worker and bound the number of live COM references.
+std::string remember(Reference ref)
+{
+    auto id = uuid();
+    if (registry.size() >= 8192)
+    {
+        registry.erase(insertionOrder.front());
+        insertionOrder.pop_front();
+    }
+    registry.emplace(id, std::move(ref));
+    insertionOrder.push_back(id);
+    return id;
+}
+
+// Find one control under hwnd matching every exact property in locator.
+Element locate(HWND hwnd, json const &locator)
+{
+    Element root;
+    winrt::check_hresult(automation->ElementFromHandle(hwnd, root.put()));
+    winrt::com_ptr<IUIAutomationCondition> filter;
+    winrt::check_hresult(automation->get_ControlViewCondition(filter.put()));
+    static const std::pair<const char *, PROPERTYID> fields[] = {
+        {"name", UIA_NamePropertyId}, {"automation_id", UIA_AutomationIdPropertyId},
+        {"control_type", UIA_ControlTypePropertyId}};
+    for (auto const &[key, id] : fields)
+    {
+        if (!locator.contains(key))
+            continue;
+        VARIANT value{};
+        if (id == UIA_ControlTypePropertyId)
+        {
+            value.vt = VT_I4;
+            value.lVal = locator.at(key).get<LONG>();
+        }
+        else
+        {
+            auto text = wide(locator.at(key).get<std::string>());
+            value.vt = VT_BSTR;
+            value.bstrVal = SysAllocStringLen(text.data(), static_cast<UINT>(text.size()));
+            if (!value.bstrVal)
+                throw std::bad_alloc();
+        }
+        winrt::com_ptr<IUIAutomationCondition> part, combined;
+        auto hr = automation->CreatePropertyCondition(id, value, part.put());
+        VariantClear(&value);
+        winrt::check_hresult(hr);
+        winrt::check_hresult(automation->CreateAndCondition(filter.get(), part.get(), combined.put()));
+        filter = std::move(combined);
+    }
+    winrt::com_ptr<IUIAutomationElementArray> matches;
+    winrt::check_hresult(root->FindAll(TreeScope_Descendants, filter.get(), matches.put()));
+    int count{};
+    if (matches)
+        winrt::check_hresult(matches->get_Length(&count));
+    if (!count)
+        throw Error("ELEMENT_NOT_FOUND", "No control matches the locator");
+    if (count != 1)
+        throw Error("AMBIGUOUS_ELEMENT", "Multiple controls match; narrow the locator");
+    Element result;
+    winrt::check_hresult(matches->GetElement(0, result.put()));
+    return result;
+}
 std::string bstr_text(BSTR text)
 {
     std::string out = text ? utf8(std::wstring(text, SysStringLen(text))) : "";
@@ -21,13 +92,73 @@ json bounds(IUIAutomationElement *e)
         return nullptr;
     return rect_json(r);
 }
-json read_tree(HWND hwnd, std::string const &id, unsigned timeout)
+// Read current properties of e for the public element identifier eid.
+json describe(Element const &e, std::string const &eid)
+{
+    BSTR name{}, aid{};
+    CONTROLTYPEID type{};
+    BOOL enabled{}, focus{}, password{};
+    e->get_CurrentName(&name);
+    e->get_CurrentAutomationId(&aid);
+    e->get_CurrentControlType(&type);
+    e->get_CurrentIsEnabled(&enabled);
+    e->get_CurrentHasKeyboardFocus(&focus);
+    if (FAILED(e->get_CurrentIsPassword(&password)))
+        password = TRUE;
+    json node = {{"element_id", eid},
+                 {"name", bstr_text(name)},
+                 {"automation_id", bstr_text(aid)},
+                 {"control_type", type},
+                 {"bounds", bounds(e.get())},
+                 {"enabled", bool(enabled)},
+                 {"focused", bool(focus)},
+                 {"password", bool(password)}};
+    json patterns = json::array();
+    for (auto p :
+         std::vector<std::pair<PATTERNID, std::string>>{{UIA_InvokePatternId, "invoke"},
+                                                        {UIA_ValuePatternId, "value"},
+                                                        {UIA_TogglePatternId, "toggle"},
+                                                        {UIA_SelectionItemPatternId, "selection"},
+                                                        {UIA_ExpandCollapsePatternId, "expand_collapse"},
+                                                        {UIA_ScrollPatternId, "scroll"},
+                                                        {UIA_TextPatternId, "text"}})
+    {
+        winrt::com_ptr<IUnknown> object;
+        if (SUCCEEDED(e->GetCurrentPattern(p.first, object.put())) && object)
+            patterns.push_back(p.second);
+    }
+    node["patterns"] = patterns;
+    if (!password)
+    {
+        winrt::com_ptr<IUIAutomationValuePattern> value;
+        if (SUCCEEDED(e->GetCurrentPatternAs(UIA_ValuePatternId, IID_PPV_ARGS(value.put()))) &&
+            value)
+        {
+            BSTR text{};
+            if (SUCCEEDED(value->get_CurrentValue(&text)))
+                node["value"] = bstr_text(text);
+        }
+        winrt::com_ptr<IUIAutomationTextPattern> text;
+        if (SUCCEEDED(e->GetCurrentPatternAs(UIA_TextPatternId, IID_PPV_ARGS(text.put()))) && text)
+        {
+            winrt::com_ptr<IUIAutomationTextRange> range;
+            if (SUCCEEDED(text->get_DocumentRange(range.put())) && range)
+            {
+                BSTR content{};
+                if (SUCCEEDED(range->GetText(16384, &content)))
+                    node["text"] = bstr_text(content);
+            }
+        }
+    }
+    return node;
+}
+
+// Traverse hwnd for snapshot id within timeout ms. Empty windowId marks a transient wait probe.
+json read_tree(HWND hwnd, std::string const &id, unsigned timeout, std::string const &windowId)
 {
     // Read hwnd UIA tree for snapshot id; timeout bounds traversal in milliseconds.
     worker_event("reading_uia");
-    snapshot = id;
-    snapshot_window = hwnd;
-    elements.clear();
+
     winrt::com_ptr<IUIAutomationElement> root;
     winrt::check_hresult(automation->ElementFromHandle(hwnd, root.put()));
     winrt::com_ptr<IUIAutomationTreeWalker> walker;
@@ -58,63 +189,11 @@ json read_tree(HWND hwnd, std::string const &id, unsigned timeout)
         if (DWORD(pid) == self)
             continue;
         auto eid = "element-" + std::to_string(nodes.size());
-        elements.emplace(eid, item.e);
-        BSTR name{}, aid{};
-        CONTROLTYPEID type{};
-        BOOL enabled{}, focus{}, password{};
-        item.e->get_CurrentName(&name);
-        item.e->get_CurrentAutomationId(&aid);
-        item.e->get_CurrentControlType(&type);
-        item.e->get_CurrentIsEnabled(&enabled);
-        item.e->get_CurrentHasKeyboardFocus(&focus);
-        item.e->get_CurrentIsPassword(&password);
-        json node = {{"element_id", eid},
-                     {"parent_id", item.parent},
-                     {"depth", item.depth},
-                     {"name", bstr_text(name)},
-                     {"automation_id", bstr_text(aid)},
-                     {"control_type", type},
-                     {"bounds", bounds(item.e.get())},
-                     {"enabled", bool(enabled)},
-                     {"focused", bool(focus)},
-                     {"password", bool(password)}};
-        json patterns = json::array();
-        for (auto p :
-             std::vector<std::pair<PATTERNID, std::string>>{{UIA_InvokePatternId, "invoke"},
-                                                            {UIA_ValuePatternId, "value"},
-                                                            {UIA_TogglePatternId, "toggle"},
-                                                            {UIA_SelectionItemPatternId, "selection"},
-                                                            {UIA_ExpandCollapsePatternId, "expand_collapse"},
-                                                            {UIA_ScrollPatternId, "scroll"},
-                                                            {UIA_TextPatternId, "text"}})
-        {
-            winrt::com_ptr<IUnknown> object;
-            if (SUCCEEDED(item.e->GetCurrentPattern(p.first, object.put())) && object)
-                patterns.push_back(p.second);
-        }
-        node["patterns"] = patterns;
-        if (!password)
-        {
-            winrt::com_ptr<IUIAutomationValuePattern> value;
-            if (SUCCEEDED(item.e->GetCurrentPatternAs(UIA_ValuePatternId, IID_PPV_ARGS(value.put()))) &&
-                value)
-            {
-                BSTR text{};
-                if (SUCCEEDED(value->get_CurrentValue(&text)))
-                    node["value"] = bstr_text(text);
-            }
-            winrt::com_ptr<IUIAutomationTextPattern> text;
-            if (SUCCEEDED(item.e->GetCurrentPatternAs(UIA_TextPatternId, IID_PPV_ARGS(text.put()))) && text)
-            {
-                winrt::com_ptr<IUIAutomationTextRange> range;
-                if (SUCCEEDED(text->get_DocumentRange(range.put())) && range)
-                {
-                    BSTR content{};
-                    if (SUCCEEDED(range->GetText(16384, &content)))
-                        node["text"] = bstr_text(content);
-                }
-            }
-        }
+        if (!windowId.empty())
+            eid = remember({hwnd, windowId, id, item.e, nullptr});
+        auto node = describe(item.e, eid);
+        node["parent_id"] = item.parent;
+        node["depth"] = item.depth;
         nodes.push_back(node);
         if (item.depth >= 30)
         {
@@ -151,21 +230,11 @@ template <class T> winrt::com_ptr<T> pattern(IUIAutomationElement *e, PATTERNID 
         throw Error("PATTERN_UNSUPPORTED", "This element does not implement the requested pattern");
     return p;
 }
-json act(json const &req)
+// Verify that e still belongs to the requested top-level window hwnd.
+void verify_owner(Element const &e, HWND hwnd)
 {
-    if (req.at("observation_id").get<std::string>() != snapshot ||
-        reinterpret_cast<HWND>(req.at("hwnd").get<uint64_t>()) != snapshot_window)
-        throw Error("STALE_ELEMENT", "UIA observation is no longer available");
-    auto found = elements.find(req.at("element_id").get<std::string>());
-    if (found == elements.end())
-        throw Error("STALE_ELEMENT", "Unknown UIA element");
-    auto e = found->second;
-    BOOL enabled{};
-    winrt::check_hresult(e->get_CurrentIsEnabled(&enabled));
-    if (!enabled)
-        throw Error("ELEMENT_DISABLED", "UIA element is disabled");
     winrt::com_ptr<IUIAutomationElement> root;
-    winrt::check_hresult(automation->ElementFromHandle(snapshot_window, root.put()));
+    winrt::check_hresult(automation->ElementFromHandle(hwnd, root.put()));
     winrt::com_ptr<IUIAutomationTreeWalker> walker;
     winrt::check_hresult(automation->get_RawViewWalker(walker.put()));
     if (!walker || !root)
@@ -188,6 +257,33 @@ json act(json const &req)
     }
     if (!belongs)
         throw Error("STALE_ELEMENT", "Element no longer belongs to target window");
+}
+
+// Resolve req by live object or locator scoped to hwnd and the server's window identity.
+json interact(HWND hwnd, json const &req)
+{
+    auto window = req.at("window_id").get<std::string>();
+    if (req.at("operation") == "find")
+    {
+        auto e = locate(hwnd, req);
+        verify_owner(e, hwnd);
+        auto id = remember({hwnd, window, "", {}, req});
+        return describe(e, id);
+    }
+    auto id = req.at("element_id").get<std::string>();
+    auto it = registry.find(id);
+    if (it == registry.end() || it->second.hwnd != hwnd || it->second.windowId != window ||
+        (req.contains("observation_id") && req.at("observation_id") != it->second.observation))
+        throw Error("STALE_ELEMENT", "Find or observe the element again");
+    auto const &ref = it->second;
+    auto e = ref.element ? ref.element : locate(hwnd, ref.locator);
+    verify_owner(e, hwnd);
+    if (req.at("operation") == "get")
+        return describe(e, id);
+    BOOL enabled{};
+    winrt::check_hresult(e->get_CurrentIsEnabled(&enabled));
+    if (!enabled)
+        throw Error("ELEMENT_DISABLED", "UIA element is disabled");
     auto action = req.at("action").get<std::string>();
     worker_event("element_action");
     // Once a provider operation is entered, an exception cannot prove no side effect occurred.
@@ -198,7 +294,7 @@ json act(json const &req)
         else if (action == "set_value")
         {
             BOOL password{};
-            e->get_CurrentIsPassword(&password);
+            winrt::check_hresult(e->get_CurrentIsPassword(&password));
             if (password)
                 throw Error("PASSWORD_ELEMENT", "Password controls are excluded");
             auto p = pattern<IUIAutomationValuePattern>(e.get(), UIA_ValuePatternId);
@@ -238,8 +334,6 @@ json act(json const &req)
         throw Error("UIA_ACTION_FAILED", winrt::to_string(err.message()), "element_action", err.code().value,
                     true);
     }
-    elements.clear();
-    snapshot.clear();
     return {{"outcome", "delivered"}};
 }
 } // namespace
@@ -253,9 +347,10 @@ json uia_request(json const &req)
     if (!IsWindow(hwnd))
         throw Error("WINDOW_GONE", "UIA target no longer exists");
     if (req.at("operation") == "observe")
-        return read_tree(hwnd, req.at("observation_id"), req.value("timeout_ms", unsigned(3000)));
-    if (req.at("operation") == "action")
-        return act(req);
+        return read_tree(hwnd, req.at("observation_id"), req.value("timeout_ms", unsigned(3000)),
+                         req.value("window_id", ""));
+    if (req.at("operation") == "action" || req.at("operation") == "find" || req.at("operation") == "get")
+        return interact(hwnd, req);
     throw Error("INVALID_OPERATION", "Unknown UIA worker operation");
 }
 } // namespace dc

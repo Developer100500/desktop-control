@@ -37,7 +37,9 @@ Example `tools/call`:
 | activate_window | `window_id`, `cursor_fallback=true`; for own title bar: current `observation_id`, `x`, `y`; `foreground_prompt` kept as an ignored compatibility argument |
 | close_window | `window_id` |
 | observe | `window_id`; `include_screenshot=true`, `include_text=false`, `backend="auto"` or `"warp"` |
-| element_action | `window_id`, `observation_id`, `element_id`, `action`; for `set_value` — `value` |
+| find_element | `window_id` and at least one exact UIA filter (`automation_id`, `name`, numeric `control_type`) |
+| get_element | `window_id`, `element_id` for current properties, patterns and available non-password text |
+| element_action | `window_id`, `element_id`, `action`, optional `observation_id`. Supply `value` for `set_value`. |
 | click | `window_id`, `observation_id`, `x`, `y`; `button`, `count=1/2` |
 | scroll | Same coordinates; `vertical`, `horizontal`: 120 units per wheel notch |
 | drag | `window_id`, `observation_id`, `points=[{"x":10,"y":20},…]`, `duration_ms` ≤ 5000 |
@@ -50,7 +52,19 @@ UIA actions: `invoke`, `set_value`, `toggle`, `select`, `expand`, `collapse`, `s
 
 Observations contain PNG/base64 MCP image content and metadata in `structuredContent`, also duplicated as text. Use image coordinates only when `coordinate_mapping_valid=true`; screen coordinates add `geometry.x/y`. Avoid panel coordinates listed in `blocked_regions`. Geometry mismatches reject coordinate actions. Window identities include HWND, PID, creation time, and the app behind a UWP frame.
 
-Observations expire after an action, geometry change, or 60 seconds by default. UIA worker restarts invalidate element references; switching windows requires a fresh `observe(include_text=true)`.
+### Reusable Windows UIA references
+
+Every tool advertises an `outputSchema` for its MCP `structuredContent`. PNG data stays in image content. Use `find_element` for a single control, then reuse the returned ID. Each line below shows the tool and its arguments.
+
+```text
+find_element   {"window_id":"w","automation_id":"103","control_type":50004}
+element_action {"window_id":"w","element_id":"id-from-find","action":"set_value","value":"Hello"}
+get_element    {"window_id":"w","element_id":"id-from-find"}
+```
+
+All filters must match exactly one descendant. Zero matches return `ELEMENT_NOT_FOUND`, multiple matches return `AMBIGUOUS_ELEMENT`. The locator runs again on each use and can target a replacement control. Prefer specific filters. IDs from `observe(include_text=true)` refer to the original live UIA objects. References are window-specific and expire on task end, UIA worker restart or eviction (8192 most recent registrations across windows). On `STALE_ELEMENT` locate the control again.
+
+Omitting `observation_id` on UIA actions skips the default screenshot and tree. Verify with `get_element`, `wait_for`, or request `include_text` / `include_screenshot`. Providing it retains snapshot validation and previous defaults. Coordinate actions still require a fresh screenshot. Snapshots expire after an action, geometry change, replacement or 60 seconds by default.
 
 Action `outcome`: `delivered` means input was sent, not that the goal was reached; `delivered_observation_failed` means the follow-up capture failed; `rejected` means no execution; `unknown` means possible partial execution and must not be retried automatically.
 

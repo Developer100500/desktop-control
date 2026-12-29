@@ -18,6 +18,78 @@ json string_enum(std::initializer_list<const char *> values)
     p["enum"] = values;
     return p;
 }
+// Describe a structured result with fields and the subset required on success.
+json object_schema(json fields, json required)
+{
+    return {{"type", "object"}, {"properties", std::move(fields)}, {"required", std::move(required)}};
+}
+
+// Publish the structured MCP response contracts for the tools in list.
+void describe_outputs(json &list)
+{
+    auto s = property("string"), b = property("boolean"), i = property("integer");
+    auto obj = property("object");
+    auto objects = json{{"type", "array"}, {"items", obj}};
+    auto rect = object_schema({{"x", i}, {"y", i}, {"width", i}, {"height", i}},
+                              {"x", "y", "width", "height"});
+    auto element = object_schema(
+        {{"element_id", s}, {"name", s}, {"automation_id", s}, {"control_type", i},
+         {"enabled", b}, {"focused", b}, {"password", b}, {"value", s}, {"text", s},
+         {"bounds", {{"anyOf", json::array({rect, property("null")})}}},
+         {"patterns", {{"type", "array"}, {"items", s}}}, {"parent_id", s}, {"depth", i}},
+        {"element_id", "name", "automation_id", "control_type", "enabled", "focused", "password", "patterns"});
+    auto tree = object_schema({{"observation_id", s}, {"truncated", b},
+                               {"elements", {{"type", "array"}, {"items", element}}}},
+                              {"observation_id", "truncated", "elements"});
+    auto image = object_schema({{"width", i}, {"height", i}, {"mime_type", s}, {"backend", s},
+                                {"timings_ms", obj}}, {"width", "height", "mime_type"});
+    auto observation = object_schema(
+        {{"window_id", s}, {"observation_id", s}, {"observed_at_utc", s}, {"steady_ms", i},
+         {"geometry", rect}, {"dpi", i}, {"coordinate_mapping_valid", b},
+         {"image_to_screen", {{"type", json::array({"object", "null"})}}},
+         {"blocked_regions", objects}, {"image", image}, {"accessibility", tree}},
+        {"window_id", "observation_id", "observed_at_utc", "geometry", "dpi", "coordinate_mapping_valid"});
+    auto state = object_schema({{"active", b}, {"paused", b}, {"task_id", s}, {"phase", s},
+                                {"session_authorized", b}}, {"active", "paused", "task_id", "phase"});
+    auto action = object_schema({{"outcome", s}, {"window_id", s}, {"action_performed", b},
+                                 {"focus_only", b}, {"observation", obj}, {"observation_error", obj},
+                                 {"wait", object_schema({{"condition", s}, {"status", s}, {"elapsed_ms", i}},
+                                                        {"condition", "status", "elapsed_ms"})},
+                                 {"windows", objects}}, {"outcome"});
+    for (auto &tool : list)
+    {
+        auto name = tool.at("name").get<std::string>();
+        json schema;
+        if (name == "observe")
+            schema = observation;
+        else if (name == "get_element" || name == "find_element")
+            schema = element;
+        else if (name == "list_apps" || name == "list_windows")
+        {
+            auto field = name == "list_apps" ? "apps" : "windows";
+            schema = object_schema({{field, objects}}, json::array({field}));
+        }
+        else if (name == "diagnostics")
+            schema = object_schema({{"version", s}, {"protocol_version", s}, {"state", state},
+                                    {"timeouts", obj}}, {"version", "protocol_version", "state", "timeouts"});
+        else if (name == "report_agent_status")
+            schema = object_schema({{"accepted", b}, {"phase", s}, {"ttl_seconds", i}}, {"accepted", "phase"});
+        else if (name == "begin_task" || name == "end_task" || name == "stop" || name == "resume")
+            schema = state;
+        else if (name == "launch_app")
+            schema = object_schema({{"pid", i}, {"windows", objects}, {"outcome", s}}, {"pid", "windows", "outcome"});
+        else
+            schema = action;
+        // Tool errors also carry structuredContent. Keep both variants valid.
+        schema["anyOf"] = json::array({json{{"required", schema.at("required")}},
+                                       json{{"required", json::array({"error", "outcome"})}}});
+        schema.erase("required");
+        auto failure = object_schema({{"code", s}, {"message", s}}, {"code", "message"});
+        schema["properties"]["error"] = schema["properties"].contains("active")
+            ? json{{"anyOf", json::array({s, failure})}} : failure;
+        tool["outputSchema"] = std::move(schema);
+    }
+}
 json error_content(Error const &e, double elapsed)
 {
     json data = {{"outcome", e.unknown ? "unknown" : "rejected"},
@@ -49,6 +121,8 @@ void validate(json const &schema, json const &value, std::string path = "argumen
         throw Error("INVALID_ARGUMENT", path + " has an unsupported value");
     if (value.is_object())
     {
+        if (value.size() < schema.value("minProperties", size_t(0)))
+            throw Error("INVALID_ARGUMENT", path + " needs at least one locator filter");
         for (auto const &key : schema.value("required", json::array()))
             if (!value.contains(key.get<std::string>()))
                 throw Error("INVALID_ARGUMENT", path + " is missing " + key.get<std::string>());
@@ -183,6 +257,17 @@ json Server::tools()
     add("observe",
         "Observe a selected window. Screenshot defaults to true; UIA to false. Returns fresh observation_id.",
         observeProps, json::array({"window_id"}), true);
+    auto locator = window;
+    locator["name"] = property("string", "Exact UIA name.");
+    locator["automation_id"] = property("string", "Exact UIA AutomationId.");
+    locator["control_type"] = property("integer", "UIA ControlType ID, e.g. 50000 for Button.");
+    add("find_element", "Find exactly one UIA descendant by one or more exact filters. The returned element_id "
+        "re-runs the locator on each use within this window and task.", locator, json::array({"window_id"}), true);
+    list.back()["inputSchema"]["minProperties"] = 2;
+    auto target = window;
+    target["element_id"] = s;
+    add("get_element", "Read current properties of one UIA element from find_element or observe.", target,
+        json::array({"window_id", "element_id"}), true);
     auto action = observed;
     action["element_id"] = s;
     action["action"] =
@@ -191,8 +276,8 @@ json Server::tools()
     action["horizontal"] = i;
     action["vertical"] = i;
     add("element_action",
-        "Use a UIA pattern on an element from the latest observation. Always observe after an action.",
-        follow_up(action), json::array({"window_id", "observation_id", "element_id", "action"}));
+        "Use a UIA element_id from observe or find_element. Omit observation_id for reusable IDs and no default snapshot. Verify the result.",
+        follow_up(action), json::array({"window_id", "element_id", "action"}));
     auto click = coordinate;
     click["button"] = string_enum({"left", "right", "middle"});
     click["count"] = i;
@@ -286,7 +371,7 @@ json Server::observe(json const &args)
     }
     if (text)
         result["accessibility"] = uia_.call(
-            {{"operation", "observe"}, {"hwnd", reinterpret_cast<uint64_t>(w.hwnd)}, {"observation_id", id}});
+            {{"operation", "observe"}, {"hwnd", reinterpret_cast<uint64_t>(w.hwnd)}, {"observation_id", id}, {"window_id", w.id}});
     {
         std::lock_guard lock(state_.mutex);
         result["blocked_regions"] = json::array();
@@ -406,6 +491,7 @@ json Server::invoke(std::string const &name, json const &args)
             state_.target_created = 0;
         }
         request_session_permission(state_, job_.value, args.value("retry_consent", false));
+        uia_.reset();
         indicator_.start();
         state_.set_phase("waiting_ai");
         return state_.status();
@@ -470,6 +556,28 @@ json Server::invoke(std::string const &name, json const &args)
     }
     if (name == "observe")
         return observe(args);
+    if (name == "find_element" || name == "get_element")
+    {
+        if (name == "find_element")
+        {
+            for (auto key : {"name", "automation_id"})
+                if (args.contains(key) && (args.at(key) == "" || args.at(key).get_ref<const std::string &>().size() > 4096))
+                    throw Error("INVALID_ARGUMENT", "Locator strings must be 1..4096 bytes");
+            if (args.contains("control_type") && (args.at("control_type") < 1 || args.at("control_type") > LONG_MAX))
+                throw Error("INVALID_ARGUMENT", "Invalid UIA control_type");
+        }
+        auto w = desktop_.resolve(args.at("window_id"));
+        if (!IsWindowVisible(w.hwnd) || IsIconic(w.hwnd))
+            throw Error("WINDOW_UNAVAILABLE", "Target is hidden or minimized");
+        state_.set_target(w);
+        state_.set_phase("reading_uia");
+        auto request = args;
+        request["operation"] = name == "find_element" ? "find" : "get";
+        request["hwnd"] = reinterpret_cast<uint64_t>(w.hwnd);
+        auto result = uia_.call(request);
+        state_.set_phase("waiting_ai");
+        return result;
+    }
     if (name == "launch_app")
     {
         auto result = desktop_.launch(args, launch_);
@@ -495,37 +603,41 @@ json Server::invoke(std::string const &name, json const &args)
             for (auto key : {"horizontal", "vertical"})
                 if (args.contains(key) && (args[key].get<int>() < 0 || args[key].get<int>() > 4))
                     throw Error("INVALID_ARGUMENT", "UIA ScrollAmount must be 0..4");
-        auto obs = desktop_.observation(args);
-        if (!obs.contains("accessibility"))
-            throw Error("UIA_REQUIRED", "Observe with include_text=true first");
+        json obs;
+        if (args.contains("observation_id"))
+        {
+            obs = desktop_.observation(args);
+            if (!obs.contains("accessibility"))
+                throw Error("UIA_REQUIRED", "Observe with include_text=true first");
+        }
         auto w = desktop_.resolve(args.at("window_id"));
+        if (!IsWindowVisible(w.hwnd) || IsIconic(w.hwnd))
+            throw Error("WINDOW_UNAVAILABLE", "Target is hidden or minimized");
         state_.set_target(w);
         std::string description = localize("action_" + args.at("action").get<std::string>(),
                                            state_.status().value("language", "en") == "ru");
-        for (auto const &element : obs["accessibility"]["elements"])
-            if (element["element_id"] == args.at("element_id"))
-            {
-                auto label = wide(element.value("name", ""));
-                label.erase(std::remove_if(label.begin(), label.end(), [](wchar_t c) { return c < 32; }),
-                            label.end());
-                if (label.size() > 80)
-                    label.resize(80);
-                if (!label.empty() && label.back() >= 0xd800 && label.back() <= 0xdbff)
-                    label.pop_back();
-                if (!label.empty())
-                    description += " — " + utf8(label);
-                break;
-            }
+        if (!obs.is_null())
+        {
+            for (auto const &element : obs["accessibility"]["elements"])
+                if (element["element_id"] == args.at("element_id"))
+                {
+                    auto label = wide(element.value("name", ""));
+                    label.erase(std::remove_if(label.begin(), label.end(), [](wchar_t c) { return c < 32; }),
+                                label.end());
+                    if (label.size() > 80)
+                        label.resize(80);
+                    if (!label.empty() && label.back() >= 0xd800 && label.back() <= 0xdbff)
+                        label.pop_back();
+                    if (!label.empty())
+                        description += " — " + utf8(label);
+                    break;
+                }
+        }
         state_.set_phase("element_action", description);
-        result = uia_.call({{"operation", "action"},
-                            {"hwnd", reinterpret_cast<uint64_t>(w.hwnd)},
-                            {"observation_id", args.at("observation_id")},
-                            {"element_id", args.at("element_id")},
-                            {"action", args.at("action")},
-                            {"value", args.value("value", "")},
-                            {"horizontal", args.value("horizontal", 2)},
-                            {"vertical", args.value("vertical", 2)}},
-                           5000, true);
+        auto request = args;
+        request["operation"] = "action";
+        request["hwnd"] = reinterpret_cast<uint64_t>(w.hwnd);
+        result = uia_.call(request, 5000, true);
         desktop_.invalidate();
     }
     else
@@ -539,8 +651,9 @@ json Server::invoke(std::string const &name, json const &args)
     state_.set_phase("verifying");
     auto observationWindow = args.at("window_id").get<std::string>();
     bool focusOnly = result.value("focus_only", false);
-    bool includeScreenshot = args.value("include_screenshot", !waiting);
-    bool includeText = args.value("include_text", !waiting &&
+    bool snapshot = !waiting && (name != "element_action" || args.contains("observation_id"));
+    bool includeScreenshot = args.value("include_screenshot", snapshot);
+    bool includeText = args.value("include_text", snapshot &&
                                  (name == "element_action" || name == "type_text" || name == "paste_text"));
     if (waiting && !focusOnly)
     {
@@ -556,7 +669,8 @@ json Server::invoke(std::string const &name, json const &args)
     }
     else
     {
-        Sleep(100);
+        if (name != "element_action" || focusOnly || includeScreenshot || includeText)
+            Sleep(100);
         if (focusOnly && !includeScreenshot && !includeText)
             includeScreenshot = true;
     }
@@ -760,8 +874,8 @@ int Server::run()
                           {"capabilities", {{"tools", {{"listChanged", false}}}}},
                           {"serverInfo", {{"name", "desktop-control"}, {"version", "0.1.4"}}},
                           {"instructions",
-                           "Call begin_task before observation or actions. Refresh observation after "
-                           "actions. Use stop to pause. Never infer thinking from inactivity."}};
+                           "Call begin_task before observation or actions. Verify actions with get_element, "
+                           "wait_for or observe. Use stop to pause. Never infer thinking from inactivity."}};
                 initialized_ = true;
                 (void)requested;
             }
@@ -770,7 +884,11 @@ int Server::run()
             else if (!initialized_)
                 throw Error("NOT_INITIALIZED", "Initialize MCP first");
             else if (method == "tools/list")
-                result = {{"tools", tools()}};
+            {
+                auto catalog = tools();
+                describe_outputs(catalog);
+                result = {{"tools", std::move(catalog)}};
+            }
             else if (method == "tools/call")
             {
                 auto params = request.value("params", json::object());

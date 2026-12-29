@@ -44,7 +44,9 @@
 | `activate_window` | `window_id`, `cursor_fallback=true`; для собственного заголовка: актуальные `observation_id`, `x`, `y`; `foreground_prompt` сохранён как игнорируемый аргумент совместимости |
 | `close_window` | `window_id` |
 | `observe` | `window_id`; `include_screenshot=true`, `include_text=false`, `backend="auto"` или `"warp"` |
-| `element_action` | `window_id`, `observation_id`, `element_id`, `action`; для `set_value` — `value` |
+| `find_element` | `window_id` и хотя бы один точный фильтр UIA (`automation_id`, `name`, числовой `control_type`) |
+| `get_element` | `window_id`, `element_id` — прочитать свойства одного элемента |
+| `element_action` | `window_id`, `element_id`, `action`, необязательный `observation_id`. Для `set_value` передайте `value`. |
 | `click` | `window_id`, `observation_id`, `x`, `y`; `button`, `count=1/2` |
 | `scroll` | Те же координаты; `vertical`, `horizontal`: 120 единиц на деление колеса |
 | `drag` | `window_id`, `observation_id`, `points=[{"x":10,"y":20},…]`, `duration_ms` ≤ 5000 |
@@ -59,7 +61,19 @@ UIA-действия: `invoke`, `set_value`, `toggle`, `select`, `expand`, `coll
 
 `blocked_regions` содержит экранные координаты панели: она исключена из изображения, но принимает клики в этой области. Геометрия изображения задана в физических пикселях; преобразование — прибавить `geometry.x/y` к координате изображения. `window_id` связан с HWND, PID, временем создания процесса и идентичностью приложения за UWP-рамкой.
 
-Идентификаторы наблюдений действуют до следующего действия, изменения геометрии или максимум 60 секунд. После UIA worker restart старые ссылки на элементы недействительны. UIA worker хранит последнее UIA-дерево; для переключения между окнами заново вызовите `observe(include_text=true)`.
+### Повторное использование элементов UIA
+
+Все инструменты объявляют `outputSchema` для `structuredContent`. PNG остаётся в отдельном блоке изображения. Пример работы с полем ввода, где `w` и `id-from-find` заменяются на идентификаторы окна и найденного элемента.
+
+```text
+find_element   {"window_id":"w","automation_id":"103","control_type":50004}
+element_action {"window_id":"w","element_id":"id-from-find","action":"set_value","value":"Привет"}
+get_element    {"window_id":"w","element_id":"id-from-find"}
+```
+
+Локатор из `find_element` при каждом обращении ищет среди потомков окна единственное совпадение по всем фильтрам. При отсутствии совпадений сервер возвращает `ELEMENT_NOT_FOUND`, при нескольких — `AMBIGUOUS_ELEMENT`. Локатор может найти новый контрол после перерисовки, поэтому выбирайте достаточно точные фильтры. Идентификатор из `observe(include_text=true)` привязан к исходному объекту UIA. Реестр хранит последние 8192 ссылки по всем окнам до завершения задачи или перезапуска процесса UIA. При `STALE_ELEMENT` найдите элемент заново.
+
+Без `observation_id` команда `element_action` по умолчанию пропускает снимок и чтение дерева. Проверяйте результат через `get_element`, `wait_for` или запрашивайте `include_text` и `include_screenshot`. Если передать `observation_id`, сохраняются прежние проверки и настройки ответа. Для координатных действий нужен свежий снимок. Наблюдение устаревает после действия, смены геометрии, нового наблюдения этого окна или через 60 секунд по умолчанию.
 
 `outcome` различает:
 
