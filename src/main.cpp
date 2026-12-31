@@ -8,12 +8,14 @@ unsigned parse_timeout(std::wstring const &value)
     // Parse CLI timeout; value must contain integer seconds from 1 to 86400.
     if (value.empty() || value.find_first_not_of(L"0123456789") != std::wstring::npos)
         throw std::invalid_argument("--timeout requires integer seconds from 1 to 86400");
+
     auto seconds = std::stoull(value);
     if (seconds < 1 || seconds > 86400)
         throw std::invalid_argument("--timeout requires integer seconds from 1 to 86400");
     return static_cast<unsigned>(seconds);
 }
 }
+
 int wmain(int argc, wchar_t **argv)
 {
     // Run stdio MCP or a CLI mode; argc/argv provide mode, language and optional timeout seconds.
@@ -24,6 +26,7 @@ int wmain(int argc, wchar_t **argv)
         _setmode(_fileno(stdin), _O_BINARY);
         _setmode(_fileno(stdout), _O_BINARY);
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
+
         if (argc >= 3 && std::wstring(argv[1]) == L"--worker")
             return worker_main(utf8(argv[2]));
         std::string language;
@@ -75,6 +78,7 @@ int wmain(int argc, wchar_t **argv)
             server.set_timeout(timeout);
         if (!language.empty())
             server.set_language(language);
+
         if (mode == L"--diagnostics")
         {
             std::cout << server.diagnostic().dump(2) << '\n';
@@ -85,6 +89,7 @@ int wmain(int argc, wchar_t **argv)
             std::cout << server.worker_recovery_test().dump(2) << '\n';
             return 0;
         }
+
         return server.run();
     }
     catch (winrt::hresult_error const &e)

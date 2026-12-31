@@ -1,5 +1,12 @@
-param([string]$BuildDir = "$PSScriptRoot\build", [string]$Configuration = 'Release', [switch]$Direct)
+param(
+    [string]$BuildDir = "$PSScriptRoot\build",
+    [string]$Configuration = 'Release',
+    [switch]$Direct,
+    [ValidateSet('Build', 'Full')]
+    [string]$Mode = 'Build'
+)
 $ErrorActionPreference = 'Stop'
+if ($Direct -and $Mode -eq 'Full') { throw 'Full mode requires CMake and Ninja. Run it without -Direct.' }
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $vsRoot = (& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath).Trim()
 if (-not $vsRoot) { throw 'MSVC x64 build tools are required' }
@@ -32,26 +39,27 @@ if ($Direct) {
     if ($LASTEXITCODE) { throw 'Direct build failed' }
     & "$msvcRoot\bin\Hostx64\x64\cl.exe" /nologo /std:c++latest /EHsc /W4 /utf-8 /MT /O2 /DUNICODE /D_UNICODE /DNOMINMAX /D_WIN32_WINNT=0x0A00 "/I$PSScriptRoot\include" "/I$PSScriptRoot\third_party" "/Fo$BuildDir\foreground_helper.obj" "/Fe$BuildDir\desktop-control-foreground.exe" "$PSScriptRoot\src\foreground_helper.cpp" /link /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup /MANIFEST:EMBED "/MANIFESTINPUT:$PSScriptRoot\resources\app.manifest" user32.lib gdi32.lib
     if ($LASTEXITCODE) { throw 'Foreground helper build failed' }
-    & "$msvcRoot\bin\Hostx64\x64\cl.exe" /nologo /std:c++latest /EHsc /utf-8 /MT /O2 /DUNICODE /D_UNICODE /DNOMINMAX "/Fo$BuildDir\fixture.obj" "/Fe$BuildDir\desktop-control-fixture.exe" "$PSScriptRoot\tests\fixture.cpp" /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED "/MANIFESTINPUT:$PSScriptRoot\resources\app.manifest" user32.lib gdi32.lib
-    if ($LASTEXITCODE) { throw 'Fixture build failed' }
-    if (Test-Path -LiteralPath "$PSScriptRoot\tests\integration.cpp") {
-        & "$msvcRoot\bin\Hostx64\x64\cl.exe" /nologo /std:c++latest /EHsc /utf-8 /MT /O2 /DUNICODE /D_UNICODE /DNOMINMAX "/I$PSScriptRoot\third_party" "/I$PSScriptRoot\include" "/Fo$BuildDir\integration.obj" "/Fe$BuildDir\desktop-control-integration.exe" "$PSScriptRoot\tests\integration.cpp" /link /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup /MANIFEST:EMBED "/MANIFESTINPUT:$PSScriptRoot\resources\app.manifest" user32.lib ole32.lib
-        if ($LASTEXITCODE) { throw 'Integration harness build failed' }
-    }
-
-    $timeoutObjects = @('common','desktop','foreground','uia','capture','indicator','server') | ForEach-Object { "$BuildDir\$_.obj" }
-    & "$msvcRoot\bin\Hostx64\x64\cl.exe" /nologo /std:c++latest /EHsc /utf-8 /MT /O2 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN /D_WIN32_WINNT=0x0A00 "/I$PSScriptRoot\include" "/I$PSScriptRoot\third_party" "/Fo$BuildDir\timeout-test.obj" "/Fe$BuildDir\desktop-control-timeout-tests.exe" "$PSScriptRoot\tests\test_timeout.cpp" @timeoutObjects /link windowsapp.lib d3d11.lib dxgi.lib user32.lib gdi32.lib dwmapi.lib ole32.lib oleaut32.lib shell32.lib propsys.lib shlwapi.lib windowscodecs.lib uiautomationcore.lib d2d1.lib dwrite.lib advapi32.lib
-    if ($LASTEXITCODE) { throw 'Timeout test build failed' }
-    & "$BuildDir\desktop-control-timeout-tests.exe"
-    if ($LASTEXITCODE) { throw 'Timeout behavior tests failed' }
-
-    python "$PSScriptRoot\tests\test_protocol.py" "$BuildDir\desktop-control.exe"
-    if ($LASTEXITCODE) { throw 'Protocol tests failed' }
     return
 }
-& $cmake -S $PSScriptRoot -B $BuildDir -G Ninja "-DCMAKE_BUILD_TYPE=$Configuration"
+$buildTesting = if ($Mode -eq 'Full') { 'ON' } else { 'OFF' }
+& $cmake -S $PSScriptRoot -B $BuildDir -G Ninja "-DCMAKE_BUILD_TYPE=$Configuration" "-DBUILD_TESTING=$buildTesting"
 if ($LASTEXITCODE) { throw 'CMake configure failed' }
 & $cmake --build $BuildDir --parallel 2
 if ($LASTEXITCODE) { throw 'Build failed' }
-& "$vsRoot\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\ctest.exe" --test-dir $BuildDir --output-on-failure
-if ($LASTEXITCODE) { throw 'Tests failed' }
+if ($Mode -eq 'Build') { return }
+
+$failedChecks = @()
+& "$vsRoot\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\ctest.exe" --test-dir $BuildDir --output-on-failure --no-tests=error
+if ($LASTEXITCODE) { $failedChecks += "CTest (exit $LASTEXITCODE)" }
+
+$integrationExe = (Resolve-Path -LiteralPath (Join-Path $BuildDir 'desktop-control-integration.exe')).Path
+foreach ($scenario in @('fixture', 'paste_wait')) {
+    Write-Output "Running integration scenario: $scenario"
+    $process = Start-Process -FilePath $integrationExe -ArgumentList '--scenario', $scenario -Wait -PassThru -WindowStyle Hidden
+    if ($process.ExitCode -eq 0) {
+        Write-Output "Integration scenario passed: $scenario"
+    } else {
+        $failedChecks += "$scenario (exit $($process.ExitCode))"
+    }
+}
+if ($failedChecks.Count) { throw "Test failures: $($failedChecks -join ', ')" }

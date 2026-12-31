@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <d2d1.h>
 #include <dwrite.h>
+
 namespace dc
 {
 namespace
@@ -36,10 +37,12 @@ void destroy_overlay(HWND hwnd)
     DestroyWindow(hwnd);
     --expectedDestructions;
 }
+
 LRESULT CALLBACK overlay_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     if (m == WM_MOUSEACTIVATE)
         return MA_NOACTIVATE;
+
     if (m == WM_LBUTTONUP && current)
     {
         RECT r{};
@@ -52,6 +55,7 @@ LRESULT CALLBACK overlay_proc(HWND h, UINT m, WPARAM w, LPARAM l)
             return 0;
         }
     }
+
     if (m == WM_ERASEBKGND)
         return 1;
     if (m == WM_PAINT)
@@ -72,6 +76,7 @@ LRESULT CALLBACK overlay_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         EndPaint(h, &p);
         return 0;
     }
+
     if (m == WM_NCDESTROY)
     {
         if (current && !expectedDestructions && !current->state.quitting)
@@ -90,6 +95,7 @@ LRESULT CALLBACK overlay_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     }
     return DefWindowProcW(h, m, w, l);
 }
+
 LRESULT CALLBACK controller_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     if (m == WM_APP + 1 && current)
@@ -97,6 +103,7 @@ LRESULT CALLBACK controller_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         current->previous.clear();
         return 0;
     }
+
     if (m == WM_CLOSE)
     {
         DestroyWindow(h);
@@ -104,6 +111,7 @@ LRESULT CALLBACK controller_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     }
     return DefWindowProcW(h, m, w, l);
 }
+
 LRESULT CALLBACK key_hook(int n, WPARAM w, LPARAM l)
 {
     if (n >= 0 && current && (w == WM_KEYDOWN || w == WM_SYSKEYDOWN))
@@ -118,6 +126,7 @@ LRESULT CALLBACK key_hook(int n, WPARAM w, LPARAM l)
     }
     return CallNextHookEx(nullptr, n, w, l);
 }
+
 void CALLBACK event_hook(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG object, LONG child, DWORD, DWORD)
 {
     if (current)
@@ -139,11 +148,13 @@ void CALLBACK event_hook(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG object, LON
         PostMessageW(current->controller, WM_APP + 1, 0, 0);
     }
 }
+
 Overlay create_overlay(bool panel)
 {
     DWORD styles = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
     if (!panel)
         styles |= WS_EX_TRANSPARENT;
+
     HWND h = CreateWindowExW(styles, L"DesktopControlOverlay", L"Desktop Control Indicator", WS_POPUP, 0, 0,
                              1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     check(h != nullptr, "INDICATOR_CREATE", "Cannot create overlay");
@@ -151,6 +162,7 @@ Overlay create_overlay(bool panel)
           "Layered alpha failed");
     return {h, panel};
 }
+
 void clear(std::vector<Overlay> &bars)
 {
     for (auto b : bars)
@@ -158,7 +170,8 @@ void clear(std::vector<Overlay> &bars)
             destroy_overlay(b.hwnd);
     bars.clear();
 }
-void paint(Ui &ui, Overlay overlay, RECT r, D2D1_COLOR_F color, json const &state, UINT dpi)
+
+void paint(Ui &ui, Overlay overlay, RECT r, D2D1_COLOR_F color, j::json const &state, UINT dpi)
 {
     int width = r.right - r.left, height = r.bottom - r.top;
     if (width <= 0 || height <= 0)
@@ -173,6 +186,7 @@ void paint(Ui &ui, Overlay overlay, RECT r, D2D1_COLOR_F color, json const &stat
     info.bmiHeader.biPlanes = 1;
     info.bmiHeader.biBitCount = 32;
     info.bmiHeader.biCompression = BI_RGB;
+
     HDC screen = GetDC(nullptr), dc = CreateCompatibleDC(screen);
     void *pixels{};
     HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
@@ -182,6 +196,7 @@ void paint(Ui &ui, Overlay overlay, RECT r, D2D1_COLOR_F color, json const &stat
         ReleaseDC(nullptr, screen);
         throw Error("INDICATOR_RENDER", "Cannot allocate indicator bitmap");
     }
+
     auto old = SelectObject(dc, bitmap);
     try
     {
@@ -268,11 +283,13 @@ void paint(Ui &ui, Overlay overlay, RECT r, D2D1_COLOR_F color, json const &stat
         ReleaseDC(nullptr, screen);
         throw;
     }
+
     SelectObject(dc, old);
     DeleteObject(bitmap);
     DeleteDC(dc);
     ReleaseDC(nullptr, screen);
 }
+
 std::vector<RECT> strips(RECT r, int thickness)
 {
     return {{r.left, r.top, r.right, r.top + thickness},
@@ -280,6 +297,7 @@ std::vector<RECT> strips(RECT r, int thickness)
             {r.left, r.top + thickness, r.left + thickness, r.bottom - thickness},
             {r.right - thickness, r.top + thickness, r.right, r.bottom - thickness}};
 }
+
 void render(Ui &ui)
 {
     auto s = ui.state.status();
@@ -302,6 +320,7 @@ void render(Ui &ui)
         }
     }
     s["target"] = reinterpret_cast<uint64_t>(target);
+
     bool active = s.value("active", false);
     if (!active && !finishing)
     {
@@ -316,10 +335,11 @@ void render(Ui &ui)
         ui.previous.clear();
         {
             std::lock_guard lock(ui.state.mutex);
-            ui.state.overlays = json::object();
+            ui.state.overlays = j::json::object();
         }
         return;
     }
+
     if (finishing && !active)
     {
         if (ui.active)
@@ -359,6 +379,7 @@ void render(Ui &ui)
         reinterpret_cast<LPARAM>(&monitors));
     if (monitors.empty())
         throw Error("INDICATOR_MONITOR", "No monitor is available");
+
     auto fingerprint = s.dump();
     for (auto m : monitors)
         fingerprint += rect_json(m.full).dump() + rect_json(m.work).dump();
@@ -398,6 +419,7 @@ void render(Ui &ui)
             }
         }
     }
+
     MONITORINFO chosen{sizeof(chosen)};
     HMONITOR monitor = MonitorFromWindow(target ? target : ui.controller, MONITOR_DEFAULTTOPRIMARY);
     GetMonitorInfoW(monitor, &chosen);
@@ -430,6 +452,7 @@ void render(Ui &ui)
     }
     else
         clear(ui.yellow);
+
     if (!ui.panel.hwnd)
         ui.panel = create_overlay(true);
     int width = std::min<int>(MulDiv(640, dpi, 96), chosen.rcWork.right - chosen.rcWork.left - 24);
@@ -440,7 +463,8 @@ void render(Ui &ui)
     paint(ui, ui.panel, panel, D2D1::ColorF(0x17212b), s, dpi);
     SetWindowPos(ui.panel.hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    json screens = json::array();
+
+    j::json screens = j::json::array();
     for (auto m : monitors)
         screens.push_back(rect_json(m.full));
     {
@@ -460,6 +484,7 @@ void render(Ui &ui)
     }
 }
 } // namespace
+
 Indicator::Indicator(State &s) : state_(s)
 {
     ULONG count{}, size{};
@@ -469,18 +494,21 @@ Indicator::Indicator(State &s) : state_(s)
         state_.russian = _wcsnicmp(names.data(), L"ru", 2) == 0;
     thread_ = std::thread([this] { loop(); });
 }
+
 Indicator::~Indicator()
 {
     state_.quitting = true;
     if (thread_.joinable())
         thread_.join();
 }
+
 void Indicator::start()
 {
     // Start and wait for the task indicator using state_ timeout; takes no parameters.
     std::unique_lock lock(state_.mutex);
     if (state_.indicator_failed)
         throw Error("INDICATOR_UNAVAILABLE", state_.error);
+
     state_.ready = false;
     state_.active = true;
     state_.paused = false;
@@ -488,6 +516,7 @@ void Indicator::start()
     state_.phase = "preparing";
     state_.error.clear();
     state_.changed.notify_all();
+
     if (!state_.changed.wait_for(lock, std::chrono::milliseconds(state_.timeout_ms(5000)),
                                  [&] { return state_.ready || state_.indicator_failed; }))
     {
@@ -500,6 +529,7 @@ void Indicator::start()
         throw Error("INDICATOR_UNAVAILABLE", state_.error);
     }
 }
+
 void Indicator::finish()
 {
     std::lock_guard lock(state_.mutex);
@@ -514,6 +544,7 @@ void Indicator::finish()
     state_.client_phase.clear();
     ++state_.cancellation;
 }
+
 void Indicator::loop()
 {
     Ui ui(state_);
@@ -593,6 +624,7 @@ void Indicator::loop()
         state_.error = e.what();
         state_.changed.notify_all();
     }
+
     if (ui.keys)
         UnhookWindowsHookEx(ui.keys);
     if (ui.events)

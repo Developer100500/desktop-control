@@ -6,6 +6,7 @@
 #include <propkey.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+
 namespace dc
 {
 namespace
@@ -109,6 +110,7 @@ ClipboardData copy_clipboard_format(UINT format)
         break;
     }
     }
+
     check(copy != nullptr, "CLIPBOARD_BACKUP_FAILED", "Cannot preserve an existing clipboard format");
     return {format, copy};
 }
@@ -118,6 +120,7 @@ ClipboardData make_clipboard_data(UINT format, void const *bytes, size_t byteCou
 {
     ClipboardData data(format, GlobalAlloc(GMEM_MOVEABLE, byteCount));
     check(data.handle != nullptr, "CLIPBOARD_ALLOC", "Cannot allocate clipboard data");
+
     auto buffer = GlobalLock(data.handle);
     check(buffer != nullptr, "CLIPBOARD_ALLOC", "Cannot lock clipboard data");
     std::memcpy(buffer, bytes, byteCount);
@@ -272,6 +275,7 @@ void register_epoch(HWND hwnd, std::string const &id)
     std::lock_guard lock(registrationMutex);
     registeredEpochs[id] = {hwnd, windowEpochs[hwnd]};
 }
+
 bool registration_alive(HWND hwnd, std::string const &id)
 {
     std::lock_guard lock(registrationMutex);
@@ -279,18 +283,21 @@ bool registration_alive(HWND hwnd, std::string const &id)
     return found != registeredEpochs.end() && found->second.first == hwnd &&
            found->second.second == windowEpochs[hwnd];
 }
+
 void forget_registration(std::string const &id)
 {
     std::lock_guard lock(registrationMutex);
     auto found = registeredEpochs.find(id);
     if (found == registeredEpochs.end())
         return;
+
     auto hwnd = found->second.first;
     registeredEpochs.erase(found);
     if (std::none_of(registeredEpochs.begin(), registeredEpochs.end(),
                      [&](auto const &e) { return e.second.first == hwnd; }))
         windowEpochs.erase(hwnd);
 }
+
 std::wstring process_path(DWORD pid)
 {
     Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
@@ -301,6 +308,7 @@ std::wstring process_path(DWORD pid)
     path.resize(n);
     return path;
 }
+
 std::string title(HWND hwnd)
 {
     int n = GetWindowTextLengthW(hwnd);
@@ -308,9 +316,10 @@ std::string title(HWND hwnd)
     t.resize(GetWindowTextW(hwnd, t.data(), n + 1));
     return utf8(t);
 }
-json app_identity(HWND hwnd, DWORD pid)
+
+j::json app_identity(HWND hwnd, DWORD pid)
 {
-    json out = {{"host_pid", pid}, {"application_pid", pid}};
+    j::json out = {{"host_pid", pid}, {"application_pid", pid}};
     std::vector<DWORD> candidates{pid};
     EnumChildWindows(
         hwnd,
@@ -323,6 +332,7 @@ json app_identity(HWND hwnd, DWORD pid)
             return TRUE;
         },
         reinterpret_cast<LPARAM>(&candidates));
+
     for (DWORD p : candidates)
     {
         Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, p));
@@ -344,6 +354,7 @@ json app_identity(HWND hwnd, DWORD pid)
     }
     return out;
 }
+
 INPUT key_input(WORD vk, DWORD flags = 0, WORD scan = 0)
 {
     INPUT i{};
@@ -358,6 +369,7 @@ INPUT key_input(WORD vk, DWORD flags = 0, WORD scan = 0)
     i.ki.dwExtraInfo = injection_tag;
     return i;
 }
+
 INPUT mouse_input(DWORD flags, LONG x = 0, LONG y = 0, DWORD data = 0)
 {
     INPUT i{};
@@ -369,6 +381,7 @@ INPUT mouse_input(DWORD flags, LONG x = 0, LONG y = 0, DWORD data = 0)
     i.mi.dwExtraInfo = injection_tag;
     return i;
 }
+
 INPUT move_input(POINT p)
 {
     int left = GetSystemMetrics(SM_XVIRTUALSCREEN), top = GetSystemMetrics(SM_YVIRTUALSCREEN),
@@ -379,6 +392,7 @@ INPUT move_input(POINT p)
                            MOUSEEVENTF_VIRTUALDESK,
                        MulDiv(p.x - left, 65535, width - 1), MulDiv(p.y - top, 65535, height - 1));
 }
+
 WORD key_code(std::string name)
 {
     std::transform(name.begin(), name.end(), name.begin(),
@@ -395,6 +409,7 @@ WORD key_code(std::string name)
         {"PAGEUP", VK_PRIOR},       {"PAGEDOWN", VK_NEXT},   {"INSERT", VK_INSERT},
         {"PERIOD", VK_OEM_PERIOD},  {"COMMA", VK_OEM_COMMA}, {"SLASH", VK_OEM_2},
         {"MINUS", VK_OEM_MINUS},    {"PLUS", VK_OEM_PLUS}};
+
     auto found = keys.find(name);
     if (found != keys.end())
         return WORD(found->second);
@@ -413,16 +428,19 @@ WORD key_code(std::string name)
         if (value >= 1 && value <= 24)
             return WORD(VK_F1 + value - 1);
     }
+
     throw Error("INVALID_KEY", "Unsupported key name: " + name);
 }
 } // namespace
+
 void note_window_destroyed(HWND hwnd)
 {
     std::lock_guard lock(registrationMutex);
     if (auto found = windowEpochs.find(hwnd); found != windowEpochs.end())
         ++found->second;
 }
-json Desktop::describe(Window const &w)
+
+j::json Desktop::describe(Window const &w)
 {
     auto r = window_rect(w.hwnd);
     auto out = app_identity(w.hwnd, w.pid);
@@ -437,7 +455,8 @@ json Desktop::describe(Window const &w)
                 {"elevated", elevated(w.hwnd)}});
     return out;
 }
-json Desktop::list_windows()
+
+j::json Desktop::list_windows()
 {
     std::vector<HWND> handles;
     EnumWindows(
@@ -459,7 +478,8 @@ json Desktop::list_windows()
             return TRUE;
         },
         reinterpret_cast<LPARAM>(&handles));
-    json out = json::array();
+
+    j::json out = j::json::array();
     std::set<std::string> live;
     for (HWND h : handles)
     {
@@ -477,6 +497,7 @@ json Desktop::list_windows()
             return w.hwnd == h && w.pid == pid && w.created == created && w.app_pid == appPid &&
                    w.app_created == appCreated && w.aumid == aumid && registration_alive(h, w.id);
         });
+
         std::string id;
         if (found == windows_.end())
         {
@@ -486,6 +507,7 @@ json Desktop::list_windows()
         }
         else
             id = found->first;
+
         live.insert(id);
         try
         {
@@ -495,6 +517,7 @@ json Desktop::list_windows()
         {
         }
     }
+
     for (auto it = windows_.begin(); it != windows_.end();)
         if (!live.contains(it->first))
         {
@@ -505,10 +528,11 @@ json Desktop::list_windows()
             ++it;
     return out;
 }
+
 // Find visible, exact-title matches in the target's native owner chain.
-json Desktop::owned_windows(Window const &owner, std::string const &windowTitle)
+j::json Desktop::owned_windows(Window const &owner, std::string const &windowTitle)
 {
-    auto matches = json::array();
+    auto matches = j::json::array();
     for (auto const &candidate : list_windows())
     {
         if (candidate.value("title", "") != windowTitle || candidate.value("minimized", false) ||
@@ -534,12 +558,14 @@ Window Desktop::resolve(std::string const &id)
     auto it = windows_.find(id);
     if (it == windows_.end())
         throw Error("UNKNOWN_WINDOW", "Select a window from list_windows");
+
     auto w = it->second;
     DWORD pid{};
     GetWindowThreadProcessId(w.hwnd, &pid);
     if (!IsWindow(w.hwnd) || pid != w.pid || process_created(pid) != w.created ||
         !registration_alive(w.hwnd, w.id))
         throw Error("WINDOW_GONE", "Window identity changed");
+
     auto identity = app_identity(w.hwnd, w.pid);
     if (identity["application_pid"].get<DWORD>() != w.app_pid ||
         process_created(w.app_pid) != w.app_created || identity.value("aumid", "") != w.aumid)
@@ -548,10 +574,12 @@ Window Desktop::resolve(std::string const &id)
         throw Error("ELEVATED_TARGET", "Elevated applications are excluded");
     return w;
 }
-json Desktop::list_apps()
+
+j::json Desktop::list_apps()
 {
-    json apps = json::array();
+    j::json apps = j::json::array();
     std::set<std::string> ids;
+
     winrt::com_ptr<IShellItem> folder;
     if (SUCCEEDED(SHCreateItemInKnownFolder(FOLDERID_AppsFolder, 0, nullptr, IID_PPV_ARGS(folder.put()))))
     {
@@ -596,6 +624,7 @@ json Desktop::list_apps()
             }
         }
     }
+
     for (auto const &w : list_windows())
     {
         auto path = w.value("process_path", "");
@@ -605,11 +634,13 @@ json Desktop::list_apps()
     }
     return apps;
 }
-json launch_request(json const &args)
+
+j::json launch_request(j::json const &args)
 {
     worker_event("launch_app");
     if (args.contains("arguments") && args.at("arguments").size() > 64)
         throw Error("ARGUMENT_LIMIT", "Use at most 64 launch arguments");
+
     DWORD pid{};
     auto app = args.at("app_id").get<std::string>();
     if (app.find('!') != std::string::npos && !std::filesystem::path(wide(app)).is_absolute())
@@ -672,23 +703,26 @@ json launch_request(json const &args)
     }
     return {{"pid", pid}};
 }
-json Desktop::launch(json const &args, Worker &worker)
+
+j::json Desktop::launch(j::json const &args, Worker &worker)
 {
     // Launch args through worker and wait for a target window using the configured budget.
     state_.require_active();
     state_.set_phase("launch_app");
     auto started = Clock::now();
+
     auto launched = worker.call(args, 15000, true);
     DWORD pid = launched.at("pid");
     auto app = args.at("app_id").get<std::string>();
     auto generation = state_.cancellation.load();
+
     auto start = started;
     while (Clock::now() - start < std::chrono::milliseconds(state_.timeout_ms(15000)))
     {
         if (state_.cancelled(generation))
             throw Error("CANCELLED", "Launch wait cancelled", "launch_app", 0, true);
         auto windows = list_windows();
-        json matches = json::array();
+        j::json matches = j::json::array();
         for (auto const &w : windows)
             if (w["application_pid"] == pid || w["pid"] == pid || w.value("aumid", "") == app)
                 matches.push_back(w);
@@ -697,11 +731,12 @@ json Desktop::launch(json const &args, Worker &worker)
         Sleep(50);
     }
     return {{"pid", pid},
-            {"windows", json::array()},
+            {"windows", j::json::array()},
             {"outcome", "delivered"},
             {"warning", "No targetable window appeared within " + std::to_string(state_.timeout_ms(15000)) + " ms"}};
 }
-json Desktop::focus(Window const &w, bool cursor, json const &activation)
+
+j::json Desktop::focus(Window const &w, bool cursor, j::json const &activation)
 {
     // Activate w with native focus or a cursor click; cursor enables fallback, activation carries an optional observed point.
     state_.require_active();
@@ -709,6 +744,7 @@ json Desktop::focus(Window const &w, bool cursor, json const &activation)
         throw Error("WINDOW_HIDDEN", "Target is not visible", "focus");
     if (IsIconic(w.hwnd))
         throw Error("WINDOW_MINIMIZED", "Restore target before interacting", "focus");
+
     state_.set_target(w);
     const auto generation = state_.cancellation.load();
     const auto root = GetAncestor(w.hwnd, GA_ROOT);
@@ -716,6 +752,7 @@ json Desktop::focus(Window const &w, bool cursor, json const &activation)
         // Check whether the selected root owns foreground; captures root and takes no parameters.
         return GetAncestor(GetForegroundWindow(), GA_ROOT) == root;
     };
+
     bool supplied = activation.contains("x") || activation.contains("y") || activation.contains("observation_id");
     if (supplied)
     {
@@ -723,6 +760,7 @@ json Desktop::focus(Window const &w, bool cursor, json const &activation)
             throw Error("INVALID_ARGUMENT", "Activation coordinates require x, y and observation_id together");
         observation(activation);
     }
+
     if (focused())
         return {{"focus_method", "already_foreground"}, {"activation_click", false}};
     SetForegroundWindow(w.hwnd);
@@ -734,6 +772,7 @@ json Desktop::focus(Window const &w, bool cursor, json const &activation)
     }
     if (focused())
         return {{"focus_method", "native"}, {"activation_click", false}};
+
     if (!cursor)
         throw Error("FOCUS_DENIED", "Windows denied native activation; enable cursor_fallback", "focus");
     for (int key : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN})
@@ -741,10 +780,12 @@ json Desktop::focus(Window const &w, bool cursor, json const &activation)
             throw Error("USER_INPUT_HELD", "Release held mouse buttons or modifier keys before activation", "focus");
     resolve(w.id);
     state_.require_active();
+
     // Raise the target without assuming it gained focus. Never change topmost status.
     SetWindowPos(w.hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     Sleep(30);
     POINT click{};
+
     bool found = false;
     if (supplied)
     {
@@ -776,6 +817,7 @@ json Desktop::focus(Window const &w, bool cursor, json const &activation)
                 }
             }
     }
+
     if (!found)
         throw Error("FOCUS_POINT_REQUIRED", "No unobstructed title-bar point; observe and call activate_window with observation_id and safe x/y", "focus");
     resolve(w.id);
@@ -784,6 +826,7 @@ json Desktop::focus(Window const &w, bool cursor, json const &activation)
         throw Error("CANCELLED", "Activation cancelled before click", "focus");
     if (GetAncestor(WindowFromPoint(click), GA_ROOT) != root)
         throw Error("POINT_OCCLUDED", "Activation point now belongs to another window", "focus");
+
     bool delivered = false;
     try
     {
@@ -808,15 +851,18 @@ json Desktop::focus(Window const &w, bool cursor, json const &activation)
     return {{"focus_method", supplied ? "observed_point_click" : "title_bar_click"},
             {"activation_click", true}, {"activation_point_screen", {{"x", click.x}, {"y", click.y}}}};
 }
+
 void Desktop::send(std::vector<INPUT> const &inputs)
 {
     state_.require_active();
     if (inputs.empty())
         return;
+
     std::lock_guard guard(input_mutex_);
     state_.require_active();
     UINT count = SendInput((UINT)inputs.size(), const_cast<INPUT *>(inputs.data()), sizeof(INPUT));
     const DWORD deliveryError = GetLastError();
+
     // Only events actually inserted by SendInput become owned input state.
     for (size_t n = 0; n < count; ++n)
     {
@@ -854,10 +900,12 @@ void Desktop::send(std::vector<INPUT> const &inputs)
                 pressed_buttons_.erase(MOUSEEVENTF_MIDDLEUP);
         }
     }
+
     if (count != inputs.size())
         throw Error("INPUT_PARTIAL", "Input delivery was incomplete", "input",
                     HRESULT_FROM_WIN32(deliveryError), count != 0);
 }
+
 void Desktop::release_input()
 {
     std::lock_guard guard(input_mutex_);
@@ -871,9 +919,11 @@ void Desktop::release_input()
     pressed_keys_.clear();
     pressed_unicode_.clear();
     pressed_buttons_.clear();
+
     if (!release.empty())
         SendInput((UINT)release.size(), release.data(), sizeof(INPUT));
 }
+
 bool Desktop::image_snapshot(std::string const &id)
 {
     auto found = observations_.find(id);
@@ -889,24 +939,28 @@ bool Desktop::image_snapshot(std::string const &id)
         return false;
     }
 }
+
 void Desktop::invalidate()
 {
     observations_.clear();
 }
-void Desktop::remember(json const &obs)
+
+void Desktop::remember(j::json const &obs)
 {
     for (auto it = observations_.begin(); it != observations_.end();)
         if (it->second["window_id"] == obs["window_id"])
             it = observations_.erase(it);
         else
             ++it;
+
     observations_[obs.at("observation_id")] = obs;
     // Coordinate/UIA validation needs metadata, never another retained copy of the PNG.
     auto &saved = observations_[obs.at("observation_id")];
     if (saved.contains("image"))
         saved["image"].erase("base64");
 }
-json Desktop::observation(json const &args)
+
+j::json Desktop::observation(j::json const &args)
 {
     // Validate the snapshot/window identifiers in args using the configured lifetime.
     auto id = args.at("observation_id").get<std::string>();
@@ -914,48 +968,58 @@ json Desktop::observation(json const &args)
     if (found == observations_.end())
         throw Error("STALE_OBSERVATION", "Observe the window again");
     auto obs = found->second;
+
     auto age =
         std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count() -
         obs.at("steady_ms").get<int64_t>();
     if (age > state_.timeout_ms(60000))
         throw Error("STALE_OBSERVATION", "Observation expired after " +
                     std::to_string(state_.timeout_ms(60000)) + " ms");
+
     auto w = resolve(args.at("window_id"));
     if (obs["window_id"] != w.id || obs["geometry"] != rect_json(window_rect(w.hwnd)))
         throw Error("GEOMETRY_CHANGED", "Window moved or resized; observe again");
     return obs;
 }
-POINT Desktop::point(json const &args, Window const &w)
+
+POINT Desktop::point(j::json const &args, Window const &w)
 {
     auto obs = observation(args);
     if (!obs.value("coordinate_mapping_valid", false))
         throw Error("GEOMETRY_UNVERIFIED", "No verified screenshot coordinate mapping");
+
     double x = args.at("x").get<double>(), y = args.at("y").get<double>();
     auto r = window_rect(w.hwnd);
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0 || y < 0 || x >= r.right - r.left ||
         y >= r.bottom - r.top)
         throw Error("POINT_OUTSIDE", "Point is outside target image");
+
     POINT p{r.left + LONG(std::floor(x)), r.top + LONG(std::floor(y))};
+
     HWND hit = WindowFromPoint(p);
     if (GetAncestor(hit, GA_ROOT) != GetAncestor(w.hwnd, GA_ROOT))
         throw Error("POINT_OCCLUDED", "Point belongs to another window");
     return p;
 }
-json Desktop::act(std::string const &tool, json const &args)
+
+j::json Desktop::act(std::string const &tool, j::json const &args)
 {
     // Perform tool on its identified window; args supplies validated inputs and any observation identifiers.
     state_.require_active();
     auto w = resolve(args.at("window_id"));
     auto generation = state_.cancellation.load();
     state_.set_phase(tool, tool == "press_key" ? args.value("key", "") : "");
+
     if (tool == "click" || tool == "scroll" || tool == "drag")
         observation(args);
-    json focusResult = json::object();
+
+    j::json focusResult = j::json::object();
     if (tool == "close_window")
         state_.set_target(w);
     else
         focusResult = focus(w, args.value("cursor_fallback", true),
-                            tool == "activate_window" ? args : json::object());
+                            tool == "activate_window" ? args : j::json::object());
+
     if (focusResult.value("activation_click", false) && tool != "activate_window")
     {
         // Activation is a separate visible action: return its new observation before sending requested input.
@@ -965,6 +1029,7 @@ json Desktop::act(std::string const &tool, json const &args)
                             {"retry_after_observation", true}});
         return focusResult;
     }
+
     if (state_.cancelled(generation))
         throw Error("CANCELLED", "Action cancelled before input", "focus");
     bool delivered = false;
@@ -972,6 +1037,7 @@ json Desktop::act(std::string const &tool, json const &args)
         send(inputs);
         delivered = true;
     };
+
     try
     {
         if (tool == "activate_window")
@@ -1024,6 +1090,7 @@ json Desktop::act(std::string const &tool, json const &args)
             if (!points.is_array() || points.size() < 2 || points.size() > 1000 || duration < 1 ||
                 duration > 5000)
                 throw Error("INVALID_DRAG", "Drag needs 2..1000 points and 1..5000 ms");
+
             std::vector<POINT> path;
             for (auto const &item : points)
             {
@@ -1034,6 +1101,7 @@ json Desktop::act(std::string const &tool, json const &args)
                 p["y"] = item.at("y");
                 path.push_back(point(p, w));
             }
+
             if (GetAsyncKeyState(VK_LBUTTON) & 0x8000)
                 throw Error("USER_BUTTON_HELD", "Release the mouse button first");
             inject({move_input(path.front()), mouse_input(MOUSEEVENTF_LEFTDOWN)});
@@ -1080,11 +1148,14 @@ json Desktop::act(std::string const &tool, json const &args)
                     pos = end + 1;
                 }
             }
+
             if (keys.empty() || keys.size() > 8)
                 throw Error("INVALID_KEY", "Use 1..8 keys");
+
             for (WORD k : keys)
                 if (GetAsyncKeyState(k) & 0x8000)
                     throw Error("USER_KEY_HELD", "A requested key is already pressed by the user");
+
             for (WORD k : keys)
                 inject({key_input(k)});
             for (auto i = keys.rbegin(); i != keys.rend(); ++i)
@@ -1146,6 +1217,7 @@ json Desktop::act(std::string const &tool, json const &args)
             for (WORD k : {WORD(VK_CONTROL), WORD(VK_MENU), WORD(VK_SHIFT)})
                 if (GetAsyncKeyState(k) & 0x8000)
                     throw Error("USER_KEY_HELD", "Release modifier keys before typing");
+
             for (wchar_t c : text)
             {
                 if (state_.cancelled(generation))
@@ -1174,6 +1246,7 @@ json Desktop::act(std::string const &tool, json const &args)
             throw Error("ACTION_INTERRUPTED", "Action interrupted after input delivery", tool, 0, true);
         throw;
     }
+
     release_input();
     invalidate();
     focusResult.update({{"outcome", "delivered"}, {"window_id", w.id}, {"action_performed", true}});

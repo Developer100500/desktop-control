@@ -1,12 +1,15 @@
 #pragma once
 // Included after the native MCP client helpers in integration.cpp.
-void save_metadata(json value, std::filesystem::path path)
+// Write value to path with screenshot bytes omitted.
+void save_metadata(j::json value, std::filesystem::path path)
 {
     if (value.contains("image"))
         value["image"].erase("data");
     std::ofstream(path) << value.dump(2);
 }
-std::string launched_window(Client &c, json args)
+
+// Launch an application with args through client c and return its first window ID.
+std::string launched_window(Client &c, j::json args)
 {
     auto result = data(c.tool("launch_app", args));
     ensure(!result["windows"].empty(), "launched application window");
@@ -14,6 +17,9 @@ std::string launched_window(Client &c, json args)
     Sleep(1200); // Let the app complete its own initial foreground activation.
     return result["windows"][0]["window_id"];
 }
+
+// Use client c to test real applications and save artifacts in results. paintOnly skips the other
+// applications.
 void acceptance(Client &c, std::filesystem::path const &results, bool paintOnly)
 {
     wchar_t system[32768]{};
@@ -40,6 +46,7 @@ void acceptance(Client &c, std::filesystem::path const &results, bool paintOnly)
         c.tool("close_window", {{"window_id", notepad}});
 
         auto apps = data(c.tool("list_apps"))["apps"];
+
         std::string aumid;
         for (auto const &app : apps)
             if (app.value("app_id", "").find("Microsoft.WindowsCalculator_") == 0)
@@ -60,7 +67,7 @@ void acceptance(Client &c, std::filesystem::path const &results, bool paintOnly)
             auto co = data(cr);
             save_metadata(co, results / L"calculator-initial.json");
             auto invoke = [&](std::vector<std::string> ids) {
-                json element;
+                j::json element;
                 for (auto const &e : co["accessibility"]["elements"])
                     for (auto const &id : ids)
                         if (e.value("automation_id", "") == id)
@@ -113,22 +120,24 @@ void acceptance(Client &c, std::filesystem::path const &results, bool paintOnly)
     }
     auto paint =
         launched_window(c, {{"app_id", utf8((std::filesystem::path(system) / L"mspaint.exe").wstring())},
-                            {"arguments", json::array({utf8(bmp.wstring())})}});
+                            {"arguments", j::json::array({utf8(bmp.wstring())})}});
     auto pr = observe(c, paint);
     auto po = data(pr);
     save_image(pr, results / L"paint-initial.png");
     save_metadata(po, results / L"paint-initial.json");
     record("paint_waiting_for_verified_coordinates", {{"window_id", paint}, {"geometry", po["geometry"]}});
+
     auto actionsPath = results / L"paint-actions.json";
     auto start = Clock::now();
     while (!std::filesystem::exists(actionsPath) && Clock::now() - start < std::chrono::seconds(120))
         Sleep(100);
     ensure(std::filesystem::exists(actionsPath), "Paint coordinate instructions timeout");
-    json actions;
+    j::json actions;
     {
         std::ifstream f(actionsPath);
         f >> actions;
     }
+
     for (auto const &stroke : actions.at("strokes"))
     {
         po = data(observe(c, paint));
@@ -138,17 +147,20 @@ void acceptance(Client &c, std::filesystem::path const &results, bool paintOnly)
                         {"duration_ms", 500}});
     }
     pr = observe(c, paint);
+
     save_image(pr, results / L"paint-house.png");
     save_metadata(data(pr), results / L"paint-house.json");
     c.tool("press_key", {{"window_id", paint}, {"key", "Ctrl+S"}});
     c.tool("close_window", {{"window_id", paint}});
     record("paint_house_drawn");
 }
+
+// Use client c to inspect a packaged application and save results.
 void uwp_probe(Client &c, std::filesystem::path const &results)
 {
     auto apps = data(c.tool("list_apps"))["apps"];
     std::string aumid;
-    json packaged = json::array();
+    j::json packaged = j::json::array();
     for (auto const &app : apps)
     {
         if (app.value("kind", "") == "packaged")
@@ -156,6 +168,7 @@ void uwp_probe(Client &c, std::filesystem::path const &results)
         if (app.value("app_id", "").find("64360VelerSoftware.DevToys_") == 0)
             aumid = app["app_id"];
     }
+
     std::ofstream(results / L"packaged-apps.json") << packaged.dump(2);
     ensure(!aumid.empty(), "DevToys UWP catalog entry");
     for (auto const &w : data(c.tool("list_windows"))["windows"])

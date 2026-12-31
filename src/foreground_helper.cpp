@@ -6,7 +6,7 @@
 
 namespace
 {
-using json = nlohmann::json;
+namespace j = nlohmann;
 constexpr wchar_t window_class[] = L"DesktopControlForegroundGrant";
 struct UI
 {
@@ -16,6 +16,7 @@ struct UI
     DWORD error = ERROR_ACCESS_DENIED;
     std::wstring task, target;
 };
+
 std::wstring wide(std::string const &value)
 {
     int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), int(value.size()), nullptr, 0);
@@ -24,17 +25,20 @@ std::wstring wide(std::string const &value)
         MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), int(value.size()), result.data(), size);
     return result;
 }
+
 void label(HWND parent, wchar_t const *text, int x, int y, int width, int height)
 {
     auto child = CreateWindowW(L"STATIC", text, WS_CHILD | WS_VISIBLE, x, y, width, height,
                                parent, nullptr, GetModuleHandleW(nullptr), nullptr);
     SendMessageW(child, WM_SETFONT, WPARAM(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
 }
+
 std::wstring text(char const *key, bool russian)
 {
     auto const &pair = dc::resources::strings.at(key);
     return wide(russian ? pair.second : pair.first);
 }
+
 LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
 {
     // Handle consent UI events; hwnd is this helper window and the other parameters are Win32 event data.
@@ -44,6 +48,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
         ui = reinterpret_cast<UI *>(reinterpret_cast<CREATESTRUCTW *>(lparam)->lpCreateParams);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(ui));
     }
+
     if (!ui)
         return DefWindowProcW(hwnd, message, wparam, lparam);
     switch (message)
@@ -97,7 +102,8 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
     }
     return DefWindowProcW(hwnd, message, wparam, lparam);
 }
-json run(json const &request, bool interactive)
+
+j::json run(j::json const &request, bool interactive)
 {
     // Display the requested consent/handoff dialog; request carries server identity, interactive allows UI.
     UI ui;
@@ -116,6 +122,7 @@ json run(json const &request, bool interactive)
         return {{"granted", true}, {"source", "eligible_caller"}, {"win32_error", 0}};
     if (!interactive || ui.error != ERROR_ACCESS_DENIED)
         return {{"granted", false}, {"win32_error", ui.error}};
+
     WNDCLASSW cls{};
     cls.lpfnWndProc = procedure;
     cls.hInstance = GetModuleHandleW(nullptr);
@@ -124,6 +131,7 @@ json run(json const &request, bool interactive)
     cls.lpszClassName = ui.session ? L"DesktopControlSessionConsent" : window_class;
     if (!RegisterClassW(&cls))
         return {{"granted", false}, {"win32_error", GetLastError()}};
+
     HWND hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, cls.lpszClassName,
                                 text(ui.session ? "session_title" : "foreground_title", ui.russian).c_str(),
                                 WS_CAPTION | WS_SYSMENU, CW_USEDEFAULT, CW_USEDEFAULT, 520, 248,
@@ -137,8 +145,10 @@ json run(json const &request, bool interactive)
         DestroyWindow(hwnd);
         return {{"granted", false}, {"win32_error", error}};
     }
+
     SetPropW(hwnd, L"DesktopControlServerPid", reinterpret_cast<HANDLE>(ULONG_PTR(ui.pid)));
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+
     const auto timeout = request.value("timeout_ms", unsigned(ui.session ? 45000 : 15000));
     // Reply before the supervising deadline; request supplies the common budget in milliseconds.
     auto deadline = GetTickCount64() + (timeout > 500 ? timeout - 500 : timeout);
@@ -154,19 +164,21 @@ json run(json const &request, bool interactive)
         }
         MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);
     }
+
     DestroyWindow(hwnd);
     return {{"granted", ui.granted}, {"source", "permission_window"}, {"win32_error", ui.error},
             {"reason", ui.done ? "completed" : "timeout"}};
 }
 } // namespace
+
 int wmain(int argc, wchar_t **argv)
 {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     bool pipe = argc == 2 && std::wstring(argv[1]) == L"--pipe";
-    json response;
+    j::json response;
     try
     {
-        json request;
+        j::json request;
         if (pipe)
         {
             std::string buffer;
@@ -180,7 +192,7 @@ int wmain(int argc, wchar_t **argv)
                 if (buffer.size() > 8192)
                     throw std::runtime_error("request too large");
             }
-            request = json::parse(buffer.substr(0, buffer.find('\n')));
+            request = j::json::parse(buffer.substr(0, buffer.find('\n')));
             response = run(request, true);
         }
         else if (argc == 4 && std::wstring(argv[1]) == L"--grant")
@@ -197,6 +209,7 @@ int wmain(int argc, wchar_t **argv)
     {
         response = {{"granted", false}, {"win32_error", ERROR_INVALID_DATA}};
     }
+
     auto line = response.dump() + "\n";
     DWORD written{};
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), line.data(), DWORD(line.size()), &written, nullptr);

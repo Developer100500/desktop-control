@@ -8,30 +8,37 @@ std::wstring wide(std::string const &s)
 {
     if (s.empty())
         return {};
+
     int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), (int)s.size(), nullptr, 0);
     if (!n)
         throw Error("INVALID_UTF8", "Invalid UTF-8");
+
     std::wstring out(n, L'\0');
     MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), (int)s.size(), out.data(), n);
     return out;
 }
+
 std::string utf8(std::wstring const &s)
 {
     if (s.empty())
         return {};
+
     int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0, nullptr, nullptr);
     std::string out(n, '\0');
     WideCharToMultiByte(CP_UTF8, 0, s.data(), (int)s.size(), out.data(), n, nullptr, nullptr);
     return out;
 }
+
 std::string uuid()
 {
     GUID g{};
     winrt::check_hresult(CoCreateGuid(&g));
+
     wchar_t text[40]{};
     StringFromGUID2(g, text, 40);
     return utf8(text);
 }
+
 std::wstring executable()
 {
     std::wstring p(32768, L'\0');
@@ -39,11 +46,13 @@ std::wstring executable()
     p.resize(n);
     return p;
 }
+
 std::string base64(std::vector<uint8_t> const &data)
 {
     static const char *chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
     out.reserve((data.size() + 2) / 3 * 4);
+
     for (size_t i = 0; i < data.size(); i += 3)
     {
         uint32_t v = uint32_t(data[i]) << 16;
@@ -51,6 +60,7 @@ std::string base64(std::vector<uint8_t> const &data)
             v |= uint32_t(data[i + 1]) << 8;
         if (i + 2 < data.size())
             v |= data[i + 2];
+
         out += chars[(v >> 18) & 63];
         out += chars[(v >> 12) & 63];
         out += (i + 1 < data.size() ? chars[(v >> 6) & 63] : '=');
@@ -58,10 +68,12 @@ std::string base64(std::vector<uint8_t> const &data)
     }
     return out;
 }
-json rect_json(RECT r)
+
+j::json rect_json(RECT r)
 {
     return {{"x", r.left}, {"y", r.top}, {"width", r.right - r.left}, {"height", r.bottom - r.top}};
 }
+
 RECT window_rect(HWND h)
 {
     RECT r{};
@@ -69,11 +81,13 @@ RECT window_rect(HWND h)
         check(GetWindowRect(h, &r), "WINDOW_GONE", "Cannot obtain window geometry");
     return r;
 }
+
 void check(bool ok, std::string const &code, std::string const &message)
 {
     if (!ok)
         throw Error(code, message, "win32", HRESULT_FROM_WIN32(GetLastError()));
 }
+
 uint64_t process_created(DWORD pid)
 {
     Handle p(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
@@ -82,6 +96,7 @@ uint64_t process_created(DWORD pid)
         return 0;
     return (uint64_t(a.dwHighDateTime) << 32) | a.dwLowDateTime;
 }
+
 bool elevated(HWND h)
 {
     DWORD pid{};
@@ -89,24 +104,29 @@ bool elevated(HWND h)
     Handle p(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
     if (!p)
         return true;
+
     HANDLE raw{};
     if (!OpenProcessToken(p.value, TOKEN_QUERY, &raw))
         return true;
     Handle token(raw);
+
     DWORD len = 0;
     GetTokenInformation(token.value, TokenIntegrityLevel, nullptr, 0, &len);
     std::vector<uint8_t> b(len);
     if (!GetTokenInformation(token.value, TokenIntegrityLevel, b.data(), len, &len))
         return true;
+
     auto label = reinterpret_cast<TOKEN_MANDATORY_LABEL *>(b.data());
     auto sid = label->Label.Sid;
     return *GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1) > SECURITY_MANDATORY_MEDIUM_RID;
 }
-json os_version()
+
+j::json os_version()
 {
     using GetVersion = LONG(WINAPI *)(PRTL_OSVERSIONINFOW);
     auto function =
         reinterpret_cast<GetVersion>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
+
     OSVERSIONINFOEXW info{};
     info.dwOSVersionInfoSize = sizeof(info);
     if (!function || function(reinterpret_cast<PRTL_OSVERSIONINFOW>(&info)) < 0)
@@ -118,11 +138,13 @@ json os_version()
             {"supported", info.dwMajorVersion >= 10 && info.dwBuildNumber >= 19045 &&
                               info.wProductType == VER_NT_WORKSTATION}};
 }
+
 bool input_desktop_available()
 {
     HDESK d = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
     if (!d)
         return false;
+
     wchar_t name[128]{};
     DWORD n = 0;
     bool ok =
@@ -130,6 +152,7 @@ bool input_desktop_available()
     CloseDesktop(d);
     return ok;
 }
+
 void State::set_phase(std::string p, std::string d)
 {
     std::lock_guard lock(mutex);
@@ -139,9 +162,11 @@ void State::set_phase(std::string p, std::string d)
             detail = std::move(d);
         phase = std::move(p);
     }
+
     client_phase.clear();
     changed.notify_all();
 }
+
 void State::stop()
 {
     std::lock_guard lock(mutex);
@@ -151,12 +176,14 @@ void State::stop()
         client_phase.clear();
         return;
     }
+
     paused = true;
     phase = "paused";
     client_phase.clear();
     ++cancellation;
     changed.notify_all();
 }
+
 void State::require_active() const
 {
     std::lock_guard lock(mutex);
@@ -169,10 +196,12 @@ void State::require_active() const
     if (!input_desktop_available())
         throw Error("DESKTOP_UNAVAILABLE", "The interactive default desktop is unavailable");
 }
+
 bool State::cancelled(uint64_t g) const
 {
     return quitting || cancellation.load() != g;
 }
+
 void State::set_target(Window const &w)
 {
     std::lock_guard lock(mutex);
@@ -180,13 +209,15 @@ void State::set_target(Window const &w)
     target_pid = w.pid;
     target_created = w.created;
 }
-json State::status() const
+
+j::json State::status() const
 {
     // Return a locked snapshot of task and connection consent state; takes no parameters.
     std::lock_guard lock(mutex);
     auto p = phase;
     if (active && !paused && p == "waiting_ai" && !client_phase.empty() && Clock::now() < client_until)
         p = client_phase;
+
     return {{"active", active},
             {"session_authorized", session_authorized},
             {"session_consent_requested", session_consent_requested},
@@ -203,15 +234,18 @@ json State::status() const
             {"target_created", target_created},
             {"overlays", overlays}};
 }
+
 std::string localize(std::string const &key, bool ru)
 {
     auto i = resources::strings.find(key);
     return i == resources::strings.end() ? key : (ru ? i->second.second : i->second.first);
 }
+
 void worker_event(std::string const &phase)
 {
-    std::cout << json({{"event", "stage"}, {"phase", phase}}).dump() << '\n' << std::flush;
+    std::cout << j::json({{"event", "stage"}, {"phase", phase}}).dump() << '\n' << std::flush;
 }
+
 void Worker::reset()
 {
     if (process_)
@@ -219,14 +253,17 @@ void Worker::reset()
         TerminateProcess(process_.value, 70);
         WaitForSingleObject(process_.value, 1000);
     }
+
     process_.reset();
     write_.reset();
     read_.reset();
     buffer_.clear();
 }
+
 void Worker::spawn()
 {
     reset();
+
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
     HANDLE childIn{}, parentOut{}, parentIn{}, childOut{};
     check(CreatePipe(&childIn, &parentOut, &sa, 65536), "WORKER_START", "CreatePipe failed");
@@ -237,6 +274,7 @@ void Worker::spawn()
     read_.reset(parentIn);
     SetHandleInformation(write_.value, HANDLE_FLAG_INHERIT, 0);
     SetHandleInformation(read_.value, HANDLE_FLAG_INHERIT, 0);
+
     SIZE_T bytes{};
     InitializeProcThreadAttributeList(nullptr, 1, 0, &bytes);
     std::vector<uint8_t> storage(bytes);
@@ -251,6 +289,7 @@ void Worker::spawn()
         DeleteProcThreadAttributeList(attributes);
         throw Error("WORKER_START", "Handle inheritance failed");
     }
+
     STARTUPINFOEXW si{};
     si.StartupInfo.cb = sizeof(si);
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
@@ -265,12 +304,14 @@ void Worker::spawn()
                              nullptr, &si.StartupInfo, &pi);
     DeleteProcThreadAttributeList(attributes);
     check(ok, "WORKER_START", "CreateProcess failed");
+
     process_.reset(pi.hProcess);
     Handle thread(pi.hThread);
     check(AssignProcessToJobObject(job_, process_.value), "WORKER_START", "AssignProcessToJobObject failed");
     ResumeThread(thread.value);
 }
-json Worker::call(json request, unsigned timeout, bool mutation, bool fixed_timeout)
+
+j::json Worker::call(j::json request, unsigned timeout, bool mutation, bool fixed_timeout)
 {
     // Apply the global timeout only when the caller has not supplied its own deadline.
     if (!fixed_timeout)
@@ -279,11 +320,13 @@ json Worker::call(json request, unsigned timeout, bool mutation, bool fixed_time
         if (state_.timeout_override_ms)
             request["timeout_ms"] = state_.timeout_override_ms;
     }
+
     if (!process_ || WaitForSingleObject(process_.value, 0) == WAIT_OBJECT_0)
         spawn();
     auto generation = state_.cancellation.load();
     auto start = Clock::now();
     std::string stage = mode_;
+
     auto line = request.dump() + "\n";
     DWORD written{};
     if (!WriteFile(write_.value, line.data(), (DWORD)line.size(), &written, nullptr) ||
@@ -293,6 +336,7 @@ json Worker::call(json request, unsigned timeout, bool mutation, bool fixed_time
         reset();
         throw Error("WORKER_PIPE", "Worker request failed", stage, hr, mutation && written != 0);
     }
+
     for (;;)
     {
         if (state_.cancelled(generation))
@@ -305,6 +349,7 @@ json Worker::call(json request, unsigned timeout, bool mutation, bool fixed_time
             reset();
             throw Error("WORKER_TIMEOUT", "Worker exceeded its deadline", stage, 0, mutation);
         }
+
         DWORD available{};
         if (!PeekNamedPipe(read_.value, nullptr, 0, nullptr, &available, nullptr))
         {
@@ -328,19 +373,21 @@ json Worker::call(json request, unsigned timeout, bool mutation, bool fixed_time
                 throw Error("WORKER_LIMIT", "Worker response too large", stage, 0, mutation);
             }
         }
+
         size_t end;
         while ((end = buffer_.find('\n')) != std::string::npos)
         {
-            json msg;
+            j::json msg;
             try
             {
-                msg = json::parse(buffer_.substr(0, end));
+                msg = j::json::parse(buffer_.substr(0, end));
             }
             catch (...)
             {
                 reset();
                 throw Error("WORKER_PROTOCOL", "Invalid worker response", stage, 0, mutation);
             }
+
             buffer_.erase(0, end + 1);
             if (msg.value("event", "") == "stage")
             {
@@ -358,6 +405,7 @@ json Worker::call(json request, unsigned timeout, bool mutation, bool fixed_time
             }
             return msg.at("result");
         }
+
         if (WaitForSingleObject(process_.value, 0) == WAIT_OBJECT_0 && !available)
         {
             reset();
@@ -366,27 +414,30 @@ json Worker::call(json request, unsigned timeout, bool mutation, bool fixed_time
         Sleep(5);
     }
 }
+
 int worker_main(std::string const &mode)
 {
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
+
     std::string line;
     while (std::getline(std::cin, line))
     {
         try
         {
-            auto req = json::parse(line);
+            auto req = j::json::parse(line);
             if (req.value("operation", "") == "test_hang")
             {
                 Sleep(INFINITE);
             }
+
             auto result = mode == "capture"  ? capture_request(req)
                           : mode == "launch" ? launch_request(req)
                                              : uia_request(req);
-            std::cout << json({{"result", result}}).dump() << '\n' << std::flush;
+            std::cout << j::json({{"result", result}}).dump() << '\n' << std::flush;
         }
         catch (Error const &e)
         {
-            std::cout << json({{"error",
+            std::cout << j::json({{"error",
                                 {{"code", e.code},
                                  {"message", e.what()},
                                  {"stage", e.stage},
@@ -398,7 +449,7 @@ int worker_main(std::string const &mode)
         }
         catch (winrt::hresult_error const &e)
         {
-            std::cout << json({{"error",
+            std::cout << j::json({{"error",
                                 {{"code", "HRESULT"},
                                  {"message", winrt::to_string(e.message())},
                                  {"hresult", e.code().value}}}})
@@ -408,7 +459,7 @@ int worker_main(std::string const &mode)
         }
         catch (std::exception const &e)
         {
-            std::cout << json({{"error", {{"code", "WORKER_ERROR"}, {"message", e.what()}}}}).dump() << '\n'
+            std::cout << j::json({{"error", {{"code", "WORKER_ERROR"}, {"message", e.what()}}}}).dump() << '\n'
                       << std::flush;
         }
     }

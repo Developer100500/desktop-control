@@ -1,8 +1,9 @@
 // Exercise native consent only in a separate test MCP connection; never touches the installed server.
+// Use the test server in directory to verify consent decisions, cancellation, and retry behavior.
 void consent_test(std::filesystem::path directory)
 {
     Client client(directory / L"desktop-control.exe", "en", 3);
-    client.call("initialize", {{"protocolVersion", "2025-11-25"}, {"capabilities", json::object()},
+    client.call("initialize", {{"protocolVersion", "2025-11-25"}, {"capabilities", j::json::object()},
                                {"clientInfo", {{"name", "consent-retry-test"}, {"version", "1"}}}});
     client.ignore_consent();
     auto refused = data(client.raw_tool("begin_task", {{"title", "Let this test permission expire"}}));
@@ -11,8 +12,8 @@ void consent_test(std::filesystem::path directory)
     ensure(client.consent_count() == 1, "initial test consent appeared");
     record("consent_timeout", refused);
 
-    for (auto arguments : {json{{"title", "No implicit retry"}},
-                           json{{"title", "No false retry"}, {"retry_consent", false}}})
+    for (auto arguments : {j::json{{"title", "No implicit retry"}},
+                           j::json{{"title", "No false retry"}, {"retry_consent", false}}})
     {
         refused = data(client.raw_tool("begin_task", arguments));
         ensure(refused["error"]["code"] == "CONSENT_RETRY_REQUIRED", "retry needs explicit opt-in");
@@ -45,7 +46,7 @@ void consent_test(std::filesystem::path directory)
     record("consent_retry_approved", {{"count", client.consent_count()}});
 
     Client cancelled(directory / L"desktop-control.exe", "en", 3);
-    cancelled.call("initialize", {{"protocolVersion", "2025-11-25"}, {"capabilities", json::object()},
+    cancelled.call("initialize", {{"protocolVersion", "2025-11-25"}, {"capabilities", j::json::object()},
                                   {"clientInfo", {{"name", "consent-stop-test"}, {"version", "1"}}}});
     cancelled.stop_on_consent();
     refused = data(cancelled.raw_tool("begin_task", {{"title", "Stop the test permission request"}}));

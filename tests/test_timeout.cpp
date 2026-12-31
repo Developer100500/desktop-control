@@ -8,6 +8,7 @@ void expect(bool passed, char const *message)
     if (!passed)
         throw std::runtime_error(message);
 }
+
 std::string validate_snapshot(dc::State &state, int64_t age)
 {
     // Validate an artificial snapshot aged by age milliseconds; state supplies its configured lifetime.
@@ -24,9 +25,11 @@ std::string validate_snapshot(dc::State &state, int64_t age)
     {
         return error.code;
     }
+
     throw std::runtime_error("Nonexistent window was accepted");
 }
 }
+
 int wmain(int argc, wchar_t **argv)
 {
     // Test without desktop input; argc/argv also route this test executable's worker subprocess.
@@ -36,13 +39,16 @@ int wmain(int argc, wchar_t **argv)
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         if (argc >= 3 && std::wstring(argv[1]) == L"--worker")
             return worker_main(utf8(argv[2]));
+
         State state;
         expect(state.timeout_ms(5000) == 5000, "Default worker budget changed");
         expect(validate_snapshot(state, 61000) == "STALE_OBSERVATION", "Default snapshot did not expire");
+
         state.timeout_override_ms = 300000;
         expect(state.timeout_ms(5000) == 300000, "Worker override not applied");
         expect(validate_snapshot(state, 61000) == "UNKNOWN_WINDOW", "Snapshot expired at old 60-second limit");
         expect(validate_snapshot(state, 301000) == "STALE_OBSERVATION", "Override snapshot did not expire");
+
         state.timeout_override_ms = 1000;
         Handle job(CreateJobObjectW(nullptr, nullptr));
         expect(bool(job), "Cannot create worker job");

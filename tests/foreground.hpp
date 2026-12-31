@@ -1,5 +1,6 @@
 // Controlled native MCP host regression: only its own fixture and host window
 // receive synthetic mouse input. No claim of a physical human click test.
+// Dispatch pending messages for the test thread.
 void pump()
 {
     // Dispatch messages for the native test host; takes no parameters.
@@ -10,19 +11,25 @@ void pump()
         DispatchMessageW(&message);
     }
 }
+
+// Return the visible foreground permission dialog, if present.
 HWND find_grant_window()
 {
     // Locate the legacy foreground dialog to assert it never appears; takes no parameters.
     HWND hwnd = FindWindowW(L"DesktopControlForegroundGrant", nullptr);
     return hwnd && IsWindowVisible(hwnd) ? hwnd : nullptr;
 }
+
+// Inject a test click at client coordinates x and y in window.
 void test_click(HWND window, int x, int y)
 {
     // Send input only to our fixture; window is the target, x/y are client pixels.
     SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     SetForegroundWindow(window);
+
     POINT point{x, y};
     ClientToScreen(window, &point);
+
     INPUT events[3]{};
     for (auto &event : events)
         event.type = INPUT_MOUSE;
@@ -31,6 +38,7 @@ void test_click(HWND window, int x, int y)
     events[0].mi.dy = MulDiv(point.y - GetSystemMetrics(SM_YVIRTUALSCREEN), 65535, GetSystemMetrics(SM_CYVIRTUALSCREEN) - 1);
     events[1].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
     events[2].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+
     SetLastError(0);
     auto inserted = SendInput(3, events, sizeof(INPUT));
     DWORD inputError = GetLastError(), foregroundPid{};
@@ -38,12 +46,15 @@ void test_click(HWND window, int x, int y)
     record("test_click_delivery", {{"count", inserted}, {"win32_error", inputError},
                                     {"foreground_pid", foregroundPid}, {"test_host_pid", GetCurrentProcessId()}});
     ensure(inserted == 3, "test click inserted");
+
     for (int i = 0; i < 20; ++i)
     {
         pump();
         Sleep(5);
     }
 }
+
+// Verify foreground activation through client using binaries in directory and save artifacts in results.
 void foreground_test(Client &client, std::filesystem::path directory, std::filesystem::path results)
 {
     // Test cursor focus and session consent; client is MCP, directory holds fixtures, results stores evidence.
@@ -69,6 +80,8 @@ void foreground_test(Client &client, std::filesystem::path directory, std::files
     struct Close
     {
         HWND hwnd;
+
+        // Unlock foreground activation and destroy the test window.
         ~Close() { LockSetForegroundWindow(LSFW_UNLOCK); DestroyWindow(hwnd); }
     } close{host};
     ShowWindow(host, SW_SHOWNOACTIVATE);
@@ -122,7 +135,7 @@ void foreground_test(Client &client, std::filesystem::path directory, std::files
 
     // A rejected connection never silently retries its permission dialog.
     Client deniedClient(directory / L"desktop-control.exe");
-    deniedClient.call("initialize", {{"protocolVersion", "2025-11-25"}, {"capabilities", json::object()},
+    deniedClient.call("initialize", {{"protocolVersion", "2025-11-25"}, {"capabilities", j::json::object()},
                                     {"clientInfo", {{"name", "consent-denial-test"}, {"version", "1"}}}});
     deniedClient.set_consent_response(false);
     auto refused = data(deniedClient.raw_tool("begin_task", {{"title", "Decline this test connection"}}));

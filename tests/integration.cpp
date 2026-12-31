@@ -11,15 +11,17 @@
 #include <thread>
 #include <vector>
 #include <windows.h>
-using json = nlohmann::json;
+
+namespace j = nlohmann;
 using Clock = std::chrono::steady_clock;
 std::ofstream logFile;
 std::mutex logMutex;
-void record(std::string const &name, json detail = json::object())
+void record(std::string const &name, j::json detail = j::json::object())
 {
     std::lock_guard lock(logMutex);
-    logFile << json({{"test", name}, {"detail", detail}}).dump() << '\n' << std::flush;
+    logFile << j::json({{"test", name}, {"detail", detail}}).dump() << '\n' << std::flush;
 }
+
 void ensure(bool good, std::string message)
 {
     if (!good)
@@ -32,13 +34,16 @@ struct H
     H(HANDLE value) : h(value)
     {
     }
+
     ~H()
     {
         if (h && h != INVALID_HANDLE_VALUE)
             CloseHandle(h);
     }
+
     H(H const &) = delete;
 };
+
 std::string utf8(std::wstring s)
 {
     int size = WideCharToMultiByte(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0, nullptr, nullptr);
@@ -94,6 +99,7 @@ class Client
         record("foreground_permission", {{"granted", bool(AllowSetForegroundWindow(pi.dwProcessId))}});
         H thread(pi.hThread);
     }
+
     ~Client()
     {
         if (input.h)
@@ -104,40 +110,46 @@ class Client
         if (process.h && WaitForSingleObject(process.h, 7000) != WAIT_OBJECT_0)
             TerminateProcess(process.h, 9);
     }
-    int send(std::string method, json params)
+
+    int send(std::string method, j::json params)
     {
         int id = ++next;
         auto line =
-            json({{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}}).dump() + "\n";
+            j::json({{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}}).dump() + "\n";
         DWORD written{};
         ensure(WriteFile(input.h, line.data(), (DWORD)line.size(), &written, nullptr) &&
                    written == line.size(),
                "request write");
         return id;
     }
+
     void set_consent_response(bool allow)
     {
         // Choose the test fixture's consent response; allow=true accepts, false declines.
         acceptConsent = allow;
         respondConsent = true;
     }
+
     void ignore_consent()
     {
         // Let only this test server's dialog expire without a synthetic response.
         respondConsent = false;
     }
+
     void stop_on_consent()
     {
         // Cancel the test request through MCP Stop when its own dialog opens.
         respondConsent = false;
         stopOnConsent = true;
     }
+
     unsigned consent_count() const
     {
         // Return how many session dialogs this test client observed; takes no parameters.
         return consentCount;
     }
-    json read(unsigned timeout = 25000)
+
+    j::json read(unsigned timeout = 25000)
     {
         // Read an MCP response; synthetic responses target only this test server's consent window.
         auto start = Clock::now();
@@ -148,7 +160,7 @@ class Client
             {
                 auto line = buffer.substr(0, end);
                 buffer.erase(0, end + 1);
-                return json::parse(line);
+                return j::json::parse(line);
             }
             HWND consent = FindWindowW(L"DesktopControlSessionConsent", nullptr);
             if (!consent)
@@ -162,7 +174,7 @@ class Client
                 if (stopOnConsent)
                 {
                     stopOnConsent = false;
-                    send("tools/call", {{"name", "stop"}, {"arguments", json::object()}});
+                    send("tools/call", {{"name", "stop"}, {"arguments", j::json::object()}});
                 }
                 record("session_consent_test", {{"count", consentCount},
                                                {"source", respondConsent ? "synthetic_fixture_confirmation" : "timeout_fixture"}});
@@ -182,7 +194,8 @@ class Client
         }
         throw std::runtime_error("MCP response timeout");
     }
-    json call(std::string const &method, json params)
+
+    j::json call(std::string const &method, j::json params)
     {
         auto id = send(method, params);
         auto response = read();
@@ -190,16 +203,19 @@ class Client
         ensure(!response.contains("error"), response.dump());
         return response.at("result");
     }
-    json raw_tool(std::string const &name, json args = json::object())
+
+    j::json raw_tool(std::string const &name, j::json args = j::json::object())
     {
         return call("tools/call", {{"name", name}, {"arguments", args}});
     }
-    json tool(std::string const &name, json args = json::object())
+
+    j::json tool(std::string const &name, j::json args = j::json::object())
     {
         auto response = raw_tool(name, args);
         ensure(!response.value("isError", false), name + ": " + response.dump());
         return response;
     }
+
     void local_stop_button()
     {
         EnumWindows(
@@ -218,6 +234,7 @@ class Client
             },
             LPARAM(serverPid));
     }
+
     void destroy_indicator_strip()
     {
         EnumWindows(
@@ -258,6 +275,7 @@ struct FixtureCleanup
             LPARAM(pid));
     }
 };
+
 HWND fixture_handle(DWORD expected)
 {
     struct Context
@@ -283,12 +301,14 @@ HWND fixture_handle(DWORD expected)
     ensure(context.result != nullptr, "own fixture handle");
     return context.result;
 }
+
 std::vector<unsigned char> decode(std::string const &text)
 {
     std::string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::vector<unsigned char> out;
     unsigned value = 0;
     int bits = -8;
+
     for (char c : text)
     {
         if (c == '=')
@@ -305,7 +325,8 @@ std::vector<unsigned char> decode(std::string const &text)
     }
     return out;
 }
-void save_image(json const &response, std::filesystem::path path)
+
+void save_image(j::json const &response, std::filesystem::path path)
 {
     for (auto const &item : response.at("content"))
         if (item["type"] == "image")
@@ -319,25 +340,29 @@ void save_image(json const &response, std::filesystem::path path)
         }
     throw std::runtime_error("Missing image");
 }
-json observe(Client &c, std::string const &window, bool text = true, bool warp = false)
+
+j::json observe(Client &c, std::string const &window, bool text = true, bool warp = false)
 {
     return c.tool("observe", {{"window_id", window},
                               {"include_screenshot", true},
                               {"include_text", text},
                               {"backend", warp ? "warp" : "auto"}});
 }
-json data(json const &response)
+
+j::json data(j::json const &response)
 {
     return response.at("structuredContent");
 }
-json find_element(json const &observation, int type, std::string aid = "")
+
+j::json find_element(j::json const &observation, int type, std::string aid = "")
 {
     for (auto const &e : observation.at("accessibility").at("elements"))
         if (e["control_type"] == type && (aid.empty() || e["automation_id"] == aid))
             return e;
     throw std::runtime_error("Element not found: " + aid);
 }
-json coords(std::string window, json const &obs, json const &element)
+
+j::json coords(std::string window, j::json const &obs, j::json const &element)
 {
     auto b = element.at("bounds"), g = obs.at("geometry");
     return {{"window_id", window},
@@ -350,7 +375,7 @@ json coords(std::string window, json const &obs, json const &element)
 void paste_and_wait_test(Client &client, std::string const &window)
 {
     auto clipboardFormats = CountClipboardFormats();
-    auto selectAll = json{{"window_id", window}, {"key", "Ctrl+A"}, {"include_screenshot", false}, {"include_text", true}};
+    auto selectAll = j::json{{"window_id", window}, {"key", "Ctrl+A"}, {"include_screenshot", false}, {"include_text", true}};
     auto selected = data(client.tool("press_key", selectAll));
     if (selected.value("focus_only", false))
     {
@@ -366,6 +391,7 @@ void paste_and_wait_test(Client &client, std::string const &window)
     ensure(pasted["clipboard"]["read_observed"] == true, "clipboard render requested");
     ensure(pasted["clipboard"]["restoration"] == "restored", "clipboard restored");
     ensure(CountClipboardFormats() == clipboardFormats, "original clipboard format count restored");
+
     auto observation = pasted.at("observation");
     ensure(!observation.contains("image"), "wait returns UIA without a screenshot when requested");
     ensure(find_element(observation, 50004).value("value", "") == "Заголовок\r\n\r\nТекст 😀",
@@ -381,6 +407,7 @@ void paste_and_wait_test(Client &client, std::string const &window)
 
     observation = data(client.tool("observe", {{"window_id", window}, {"include_screenshot", false},
                                                {"include_text", true}}));
+
     auto button = find_element(observation, 50000, "103");
     auto opened = data(client.tool("element_action",
                                    {{"window_id", window}, {"observation_id", observation["observation_id"]},
@@ -389,6 +416,7 @@ void paste_and_wait_test(Client &client, std::string const &window)
                                                   {"window_title", "Desktop Control Test Dialog"}}}}));
     ensure(opened["wait"]["status"] == "matched" && opened["wait"]["elapsed_ms"].get<int>() >= 150,
            "wait for the asynchronously opened owned window");
+
     auto dialog = opened["wait"].at("window_id");
     auto closed = data(client.tool("close_window", {{"window_id", dialog},
                                                     {"wait_for", {{"condition", "window_closed"}}}}));
@@ -399,7 +427,7 @@ void paste_and_wait_test(Client &client, std::string const &window)
 }
 
 // Launch only the test fixture and retain its PID for cleanup.
-std::string launch_fixture(Client &client, std::filesystem::path const &directory, json const &config,
+std::string launch_fixture(Client &client, std::filesystem::path const &directory, j::json const &config,
                            FixtureCleanup &cleanup)
 {
     auto path = directory / std::filesystem::path(config.value("fixture_name", "desktop-control-fixture.exe"));
@@ -411,22 +439,42 @@ std::string launch_fixture(Client &client, std::filesystem::path const &director
 #include "acceptance.hpp"
 #include "foreground.hpp"
 #include "consent.hpp"
-int wmain()
+int wmain(int argc, wchar_t **argv)
 {
+    // Run the configured integration scenario. argc and argv optionally specify --scenario fixture or paste_wait.
+    std::string scenarioOverride;
+    if (argc != 1)
+    {
+        if (argc != 3 || std::wstring(argv[1]) != L"--scenario")
+            return 2;
+        scenarioOverride = utf8(argv[2]);
+        if (scenarioOverride != "fixture" && scenarioOverride != "paste_wait")
+            return 2;
+    }
+
     wchar_t path[32768]{};
     GetModuleFileNameW(nullptr, path, 32768);
+
     auto directory = std::filesystem::path(path).parent_path();
-    json config = json::object();
+    j::json config = j::json::object();
     {
         std::ifstream f(directory / L"integration-config.json");
         if (f)
             f >> config;
     }
+
     auto results = config.contains("results_dir")
                        ? std::filesystem::path(config["results_dir"].get<std::string>())
                        : directory / L"integration-results";
+    if (!scenarioOverride.empty())
+    {
+        config["scenario"] = scenarioOverride;
+        results /= scenarioOverride;
+    }
+
     std::filesystem::create_directories(results);
     logFile.open(results / L"integration.jsonl");
+
     std::atomic<bool> finished = false;
     std::thread watchdog([&] {
         for (int i = 0; i < 2400 && !finished; ++i)
@@ -437,13 +485,14 @@ int wmain()
             ExitProcess(10);
         }
     });
+
     int result = 1;
     FixtureCleanup cleanup;
     try
     {
         Client c(directory / L"desktop-control.exe", config.value("language", ""), config.value("timeout_seconds", unsigned(0)));
         c.call("initialize", {{"protocolVersion", "2025-11-25"},
-                              {"capabilities", json::object()},
+                              {"capabilities", j::json::object()},
                               {"clientInfo", {{"name", "native-integration-test"}, {"version", "1"}}}});
         if (config.contains("timeout_seconds"))
         {
@@ -457,7 +506,8 @@ int wmain()
         ensure(task["overlays"]["blue_strip_count"].get<int>() >= 4, "screen border strips");
         ensure(task["overlays"]["capture_excluded"].get<bool>(), "capture excluded indicators");
         record("indicator_ready", task);
-        if (config.value("scenario", "fixture") == "indicator_failure")
+        auto scenario = config.value("scenario", "fixture");
+        if (scenario == "indicator_failure")
         {
             c.destroy_indicator_strip();
             Sleep(200);
@@ -470,30 +520,31 @@ int wmain()
             ensure(c.raw_tool("resume")["isError"].get<bool>(), "resume refused without indicator");
             record("indicator_failure_stops_automation", state);
         }
-        else if (config.value("scenario", "fixture") == "foreground")
+        else if (scenario == "foreground")
         {
             foreground_test(c, directory, results);
         }
-        else if (config.value("scenario", "fixture") == "consent")
+        else if (scenario == "consent")
         {
             c.tool("end_task");
             consent_test(directory);
         }
-        else if (config.value("scenario", "fixture") == "acceptance")
+        else if (scenario == "acceptance")
         {
             acceptance(c, results, config.value("paint_only", false));
         }
-        else if (config.value("scenario", "fixture") == "uwp_probe")
+        else if (scenario == "uwp_probe")
         {
             uwp_probe(c, results);
         }
-        else if (config.value("scenario", "fixture") == "paste_wait")
+        else if (scenario == "paste_wait")
         {
             paste_and_wait_test(c, launch_fixture(c, directory, config, cleanup));
         }
         else
         {
             auto window = launch_fixture(c, directory, config, cleanup);
+
             auto first = observe(c, window);
             save_image(first, results / L"fixture-before.png");
             auto obs = data(first);
@@ -512,9 +563,10 @@ int wmain()
             obs = set["observation"];
             ensure(find_element(obs, 50004).value("value", "") == value, "UIA Unicode value");
             record("uia_unicode_set_value");
+
             auto located = data(c.tool("find_element", {{"window_id", window}, {"automation_id", "101"},
                                                         {"control_type", 50004}}));
-            auto ref = json{{"window_id", window}, {"element_id", located.at("element_id")}};
+            auto ref = j::json{{"window_id", window}, {"element_id", located.at("element_id")}};
             ensure(data(c.tool("get_element", ref)).at("value") == value, "Read by locator");
             auto update = ref;
             update.update({{"action", "set_value"}, {"value", "updated"}});
@@ -530,12 +582,14 @@ int wmain()
             record("reusable_uia_references");
             edit = find_element(obs, 50004);
             auto click = coords(window, obs, edit);
+
             auto clicked = data(c.tool("click", click));
             ensure(clicked.contains("observation"), "click observation");
             auto stale = c.raw_tool("click", click);
             ensure(stale["isError"].get<bool>() && data(stale)["error"]["code"] == "STALE_OBSERVATION",
                    "stale click rejected");
             record("stale_observation_rejected");
+
             c.tool("press_key", {{"window_id", window}, {"key", "Ctrl+A"}});
             auto typed = data(c.tool("type_text", {{"window_id", window}, {"text", value}}));
             ensure(typed.contains("observation"), "typing observation");
@@ -625,7 +679,7 @@ int wmain()
                          std::chrono::duration<double, std::milli>(Clock::now() - start).count()}});
             }
             obs = data(observe(c, window));
-            json points = json::array({{{"x", 70}, {"y", 280}}, {{"x", 400}, {"y", 380}}});
+            j::json points = j::json::array({{{"x", 70}, {"y", 280}}, {{"x", 400}, {"y", 380}}});
             int dragId = c.send("tools/call", {{"name", "drag"},
                                                {"arguments",
                                                 {{"window_id", window},
@@ -633,7 +687,7 @@ int wmain()
                                                  {"points", points},
                                                  {"duration_ms", 3000}}}});
             Sleep(200);
-            int stopId = c.send("tools/call", {{"name", "stop"}, {"arguments", json::object()}});
+            int stopId = c.send("tools/call", {{"name", "stop"}, {"arguments", j::json::object()}});
             auto dragResult = c.read(), stopResult = c.read();
             ensure(dragResult["id"] == dragId && dragResult["result"]["isError"].get<bool>(),
                    "drag cancelled");

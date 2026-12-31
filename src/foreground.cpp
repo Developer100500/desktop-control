@@ -4,7 +4,7 @@
 
 namespace dc
 {
-json foreground_information()
+j::json foreground_information()
 {
     // Return process identity and legacy host-grant diagnostics; takes no parameters.
     DWORD foreground_pid{};
@@ -15,6 +15,7 @@ json foreground_information()
             {"foreground_pid", foreground_pid}, {"method", "AllowSetForegroundWindow"},
             {"helper_available", std::filesystem::is_regular_file(helper)}, {"prompt_timeout_ms", 15000}};
 }
+
 void request_control_permission(State &state, HANDLE job, Window const *window)
 {
     // Ask for session access (window=nullptr), or perform the legacy window handoff.
@@ -25,6 +26,7 @@ void request_control_permission(State &state, HANDLE job, Window const *window)
     auto helper = std::filesystem::path(executable()).parent_path() / L"desktop-control-foreground.exe";
     if (!std::filesystem::is_regular_file(helper))
         throw Error("FOREGROUND_HELPER_MISSING", "Keep desktop-control-foreground.exe next to the server", "focus");
+
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
     HANDLE child_input{}, parent_input{}, parent_output{}, child_output{};
     check(CreatePipe(&child_input, &parent_input, &sa, 16384), "FOREGROUND_PIPE", "Cannot create request pipe");
@@ -34,6 +36,7 @@ void request_control_permission(State &state, HANDLE job, Window const *window)
     check(SetHandleInformation(write.value, HANDLE_FLAG_INHERIT, 0) &&
               SetHandleInformation(read.value, HANDLE_FLAG_INHERIT, 0),
           "FOREGROUND_PIPE", "Cannot restrict pipe inheritance");
+
     SIZE_T size{};
     InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
     std::vector<uint8_t> storage(size);
@@ -48,6 +51,7 @@ void request_control_permission(State &state, HANDLE job, Window const *window)
     check(UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited,
                                     sizeof(inherited), nullptr, nullptr),
           "FOREGROUND_START", "Cannot restrict inherited handles");
+
     STARTUPINFOEXW si{};
     si.StartupInfo.cb = sizeof(si);
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
@@ -55,6 +59,7 @@ void request_control_permission(State &state, HANDLE job, Window const *window)
     si.StartupInfo.hStdOutput = output.value;
     si.StartupInfo.hStdError = output.value;
     si.lpAttributeList = attributes;
+
     PROCESS_INFORMATION pi{};
     auto command = L"\"" + helper.wstring() + L"\" --pipe";
     check(CreateProcessW(helper.c_str(), command.data(), nullptr, nullptr, TRUE,
@@ -81,8 +86,9 @@ void request_control_permission(State &state, HANDLE job, Window const *window)
     wchar_t target[512]{};
     if (window)
         GetWindowTextW(window->hwnd, target, 512);
+
     auto status = state.status();
-    auto request = json({{"server_pid", GetCurrentProcessId()},
+    auto request = j::json({{"server_pid", GetCurrentProcessId()},
                          {"server_process_created", process_created(GetCurrentProcessId())},
                          {"force_prompt", true},
                          {"session_consent", session},
@@ -90,11 +96,13 @@ void request_control_permission(State &state, HANDLE job, Window const *window)
                          {"language", status.value("language", "en")},
                          {"task_title", status.value("task_title", "")},
                          {"target_title", utf8(target)}}).dump() + "\n";
+
     DWORD count{};
     check(WriteFile(write.value, request.data(), DWORD(request.size()), &count, nullptr) &&
               count == request.size(), "FOREGROUND_PIPE", "Cannot send foreground request");
     write.reset();
     state.set_phase(session ? "waiting_consent" : "waiting_foreground");
+
     auto deadline = Clock::now() + std::chrono::milliseconds(state.timeout_ms(session ? 45000 : 15000));
     std::string buffer;
     while (Clock::now() < deadline)
@@ -116,7 +124,7 @@ void request_control_permission(State &state, HANDLE job, Window const *window)
                 throw Error("FOREGROUND_HELPER_FAILED", "Foreground reply is too large", "focus");
             if (buffer.find('\n') != std::string::npos)
             {
-                auto response = json::parse(buffer.substr(0, buffer.find('\n')), nullptr, false);
+                auto response = j::json::parse(buffer.substr(0, buffer.find('\n')), nullptr, false);
                 if (response.is_discarded() || !response.is_object())
                     throw Error("FOREGROUND_HELPER_FAILED", "Invalid foreground reply", "focus");
                 if (!response.value("granted", false))
@@ -140,13 +148,16 @@ void request_control_permission(State &state, HANDLE job, Window const *window)
         }
         Sleep(5);
     }
+
     throw Error(session ? "CONSENT_TIMEOUT" : "FOREGROUND_TIMEOUT", "Permission request timed out", session ? "consent" : "focus");
 }
+
 void request_foreground_permission(State &state, HANDLE job, Window const &window)
 {
     // Retain the legacy host API; state/job supervise the helper and window identifies the target.
     request_control_permission(state, job, &window);
 }
+
 void request_session_permission(State &state, HANDLE job, bool retry_consent)
 {
     // Re-prompt only on an explicit retry; success remains valid for this connection.
@@ -160,6 +171,7 @@ void request_session_permission(State &state, HANDLE job, bool retry_consent)
                         "consent");
         state.session_consent_requested = true;
     }
+
     const auto generation = state.cancellation.load();
     request_control_permission(state, job, nullptr);
     std::lock_guard lock(state.mutex);

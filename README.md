@@ -40,23 +40,27 @@ The server runs locally. The MCP client receives screenshots and UIA data and de
 
 ## Build and test
 
-Install the MSVC x64 build tools, Windows SDK 10.0.22621.0 or later, and Visual Studio's CMake (3.28 or later) and Ninja tools. CMake registers the MCP protocol test when it finds Python. The repository bundles [nlohmann/json 3.12.0](third_party/DEPENDENCIES.md) under the MIT license. The server downloads no dependencies at startup.
+Install the MSVC x64 build tools, Windows SDK 10.0.22621.0 or later, and Visual Studio's CMake (3.28 or later) and Ninja tools. Full mode also requires Python for the MCP protocol test. The repository bundles [nlohmann/json 3.12.0](third_party/DEPENDENCIES.md) under the MIT license. The server downloads no dependencies at startup.
 
-Build the project from the repository folder.
+Run either command from the repository folder.
 
 ```powershell
 .\build.ps1
+.\build.ps1 -Mode Full
 ```
 
-The script builds the Release configuration in `build` and runs CTest, including the UIA registry and timeout tests. Use `-BuildDir` to select another output folder. If CMake or Ninja is unavailable, run `.\build.ps1 -Direct` to build with MSVC directly. The direct build requires Python and runs the timeout and protocol tests.
+- **Build** is the default mode. It builds the server and its foreground helper without building or running tests. If CMake or Ninja is unavailable, use `.\build.ps1 -Direct` to build the two executables with MSVC directly.
+- **Full** builds the executables and tests, runs the MCP protocol, UIA registry, and timeout tests through CTest, then runs the `fixture` and `paste_wait` integration scenarios in sequence. Run it on an unlocked desktop and leave the mouse and keyboard idle until it finishes. Logs and screenshots go into separate scenario folders under `build\integration-results` by default.
+
+Both modes default to a Release build in `build`. Use `-BuildDir` to select another output folder. In a CMake build, use `-Configuration` to switch configurations. The script sets CMake's `BUILD_TESTING` to `OFF` for Build and `ON` for Full, including when both modes use the same build folder.
 
 To assemble a portable package from the CMake build, run `cmake --install .\build --prefix .\build\portable` from a terminal with CMake on `PATH`. The output contains both executables, the English README, the example MCP configuration, the diagnostics script, and the dependency license.
 
 ### Interactive tests
 
-Run `build\desktop-control-integration.exe` on an unlocked desktop. The tests show visible indicators and use the mouse and keyboard. The test client simulates responses to its own server's consent dialog. To adjust the settings, copy [integration-config.example.json](integration-config.example.json) beside the test executable as `integration-config.json`. The test client writes logs and screenshots to `integration-results` beside the executable by default. Set `results_dir` to choose another folder or lower `cycles` to shorten the default scenario.
+After a Full build, you can run `build\desktop-control-integration.exe` separately on an unlocked desktop. The tests show visible indicators and use the mouse and keyboard. The test client simulates responses to its own server's consent dialog. To adjust settings for either an individual run or Full mode, copy [integration-config.example.json](integration-config.example.json) beside the test executable as `integration-config.json`. The test client writes logs and screenshots to `integration-results` beside the executable by default. Set `results_dir` to choose another folder or lower `cycles` to shorten the default scenario.
 
-Set `scenario` to select a test. With no setting, `fixture` runs against the bundled test application.
+For an individual run, set `scenario` to select a test. With no setting, `fixture` runs against the bundled test application. Full mode selects its two scenarios regardless of this setting and uses a separate results subfolder for each.
 
 | Scenario | Coverage |
 | --- | --- |

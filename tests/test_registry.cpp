@@ -17,21 +17,25 @@ void host_controls(std::stop_token stop, std::promise<HWND> ready)
     auto root = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"#32770", L"UIA test",
                                 WS_POPUP | WS_VISIBLE, -30000, -30000, 300, 180,
                               nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+
     if (!root)
     {
         ready.set_value(nullptr);
         return;
     }
+
     for (int id : {101, 102})
         CreateWindowW(L"BUTTON", L"Duplicate", WS_CHILD | WS_VISIBLE, 0, id - 80, 80, 20, root,
                       reinterpret_cast<HMENU>(INT_PTR(id)), nullptr, nullptr);
     auto edit = CreateWindowW(L"EDIT", L"before", WS_CHILD | WS_VISIBLE, 0, 60, 120, 25, root,
                               reinterpret_cast<HMENU>(103), nullptr, nullptr);
+
     std::stop_callback cleanup(stop, [root] {
         // Stop the message loop for the captured fixture root.
         PostMessageW(root, WM_APP + 2, 0, 0);
     });
     ready.set_value(root);
+
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0)
     {
@@ -46,6 +50,7 @@ void host_controls(std::stop_token stop, std::promise<HWND> ready)
         else
             DispatchMessageW(&msg);
     }
+
     DestroyWindow(root);
 }
 
@@ -58,14 +63,16 @@ void test_registry(dc::State &state, HANDLE job)
     std::jthread fixture(host_controls, std::move(ready));
     auto hwnd = future.get();
     expect(hwnd != nullptr, "Could not create offscreen UIA fixture");
+
     Worker worker(state, "uia", job);
-    json req = {{"operation", "find"}, {"hwnd", reinterpret_cast<uint64_t>(hwnd)}, {"window_id", "test"},
+    j::json req = {{"operation", "find"}, {"hwnd", reinterpret_cast<uint64_t>(hwnd)}, {"window_id", "test"},
                 {"control_type", 50004}, {"automation_id", "103"}};
     auto edit = worker.call(req);
     expect(edit.value("value", "") == "before", "Find did not read the edit control");
-    json get = {{"operation", "get"}, {"hwnd", req["hwnd"]}, {"window_id", "test"},
+    j::json get = {{"operation", "get"}, {"hwnd", req["hwnd"]}, {"window_id", "test"},
                 {"element_id", edit["element_id"]}};
-    auto rejected = [&](json request, std::string const &code) {
+
+    auto rejected = [&](j::json request, std::string const &code) {
         // Check that request is rejected with the expected worker error code.
         try
         {
@@ -79,16 +86,19 @@ void test_registry(dc::State &state, HANDLE job)
         }
         throw std::runtime_error("Expected " + code);
     };
+
     req.erase("automation_id");
     req["control_type"] = 50000;
     req["name"] = "Duplicate";
     rejected(req, "AMBIGUOUS_ELEMENT");
     req["name"] = "Missing";
     rejected(req, "ELEMENT_NOT_FOUND");
+
     auto wrong = get;
     wrong["window_id"] = "other";
     rejected(wrong, "STALE_ELEMENT");
-    json observe = {{"operation", "observe"}, {"hwnd", req["hwnd"]}, {"window_id", "test"},
+
+    j::json observe = {{"operation", "observe"}, {"hwnd", req["hwnd"]}, {"window_id", "test"},
                     {"observation_id", "first"}};
     auto tree = worker.call(observe);
     auto direct = get;
@@ -98,6 +108,7 @@ void test_registry(dc::State &state, HANDLE job)
             direct["element_id"] = node["element_id"];
     observe["observation_id"] = "second";
     worker.call(observe);
+
     auto action = direct;
     action.update({{"operation", "action"}, {"action", "set_value"}, {"value", "after"}});
     action["observation_id"] = "wrong";
@@ -106,6 +117,7 @@ void test_registry(dc::State &state, HANDLE job)
     worker.call(action, 5000, true);
     expect(worker.call(direct).at("value") == "after", "Lost live reference after action");
     expect(worker.call(get).at("value") == "after", "Locator missed new value");
+
     auto previous = GetDlgItem(hwnd, 103);
     PostMessageW(hwnd, WM_APP + 1, 0, 0);
     for (int i = 0; i < 100 && (!GetDlgItem(hwnd, 103) || GetDlgItem(hwnd, 103) == previous); ++i)
@@ -114,6 +126,7 @@ void test_registry(dc::State &state, HANDLE job)
     action["element_id"] = edit["element_id"];
     worker.call(action, 5000, true);
     expect(worker.call(get).at("value") == "after", "Locator action missed replacement");
+
     worker.reset();
     rejected(get, "STALE_ELEMENT");
 }

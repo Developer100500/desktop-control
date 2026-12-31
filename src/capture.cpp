@@ -9,6 +9,7 @@
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <winrt/Windows.Graphics.DirectX.h>
 #include <winrt/Windows.Graphics.Imaging.h>
+
 namespace dc
 {
 using namespace winrt::Windows::Graphics::Capture;
@@ -28,6 +29,7 @@ struct Frames
     Direct3D11CaptureFrame frame{nullptr};
     bool stopped = false;
 };
+
 std::vector<uint8_t> png(SoftwareBitmap const &bitmap, int width, int height)
 {
     auto lock = bitmap.LockBuffer(BitmapBufferAccessMode::Read);
@@ -36,6 +38,7 @@ std::vector<uint8_t> png(SoftwareBitmap const &bitmap, int width, int height)
     BYTE *data{};
     UINT32 capacity{};
     winrt::check_hresult(access->GetBuffer(&data, &capacity));
+
     auto plane = lock.GetPlaneDescription(0);
     if (width <= 0 || height <= 0 || width > plane.Width || height > plane.Height)
         throw Error("CAPTURE_SIZE", "Invalid frame content size", "encoding");
@@ -50,6 +53,7 @@ std::vector<uint8_t> png(SoftwareBitmap const &bitmap, int width, int height)
             throw Error("CAPTURE_BUFFER", "Invalid bitmap stride", "encoding");
         memcpy(pixels.data() + size_t(y) * rowSize, data + start, rowSize);
     }
+
     winrt::com_ptr<IWICImagingFactory> factory;
     winrt::check_hresult(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                                           IID_PPV_ARGS(factory.put())));
@@ -58,6 +62,7 @@ std::vector<uint8_t> png(SoftwareBitmap const &bitmap, int width, int height)
     winrt::com_ptr<IWICBitmapEncoder> encoder;
     winrt::check_hresult(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.put()));
     winrt::check_hresult(encoder->Initialize(stream.get(), WICBitmapEncoderNoCache));
+
     winrt::com_ptr<IWICBitmapFrameEncode> frame;
     winrt::com_ptr<IPropertyBag2> options;
     winrt::check_hresult(encoder->CreateNewFrame(frame.put(), options.put()));
@@ -67,9 +72,11 @@ std::vector<uint8_t> png(SoftwareBitmap const &bitmap, int width, int height)
     winrt::check_hresult(frame->SetPixelFormat(&format));
     if (format != GUID_WICPixelFormat32bppBGRA)
         throw Error("PNG_FORMAT", "PNG encoder rejected BGRA", "encoding");
+
     winrt::check_hresult(frame->WritePixels(height, (UINT)rowSize, (UINT)pixels.size(), pixels.data()));
     winrt::check_hresult(frame->Commit());
     winrt::check_hresult(encoder->Commit());
+
     STATSTG stat{};
     winrt::check_hresult(stream->Stat(&stat, STATFLAG_NONAME));
     std::vector<uint8_t> encoded(size_t(stat.cbSize.QuadPart));
@@ -81,11 +88,13 @@ std::vector<uint8_t> png(SoftwareBitmap const &bitmap, int width, int height)
         throw Error("PNG_READ", "PNG stream incomplete", "encoding");
     return encoded;
 }
+
 bool hdr_enabled(HWND hwnd)
 {
     winrt::com_ptr<IDXGIFactory1> factory;
     if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.put()))))
         return false;
+
     HMONITOR target = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     for (UINT i = 0;; ++i)
     {
@@ -97,6 +106,7 @@ bool hdr_enabled(HWND hwnd)
             winrt::com_ptr<IDXGIOutput> output;
             if (adapter->EnumOutputs(j, output.put()) == DXGI_ERROR_NOT_FOUND)
                 break;
+
             winrt::com_ptr<IDXGIOutput6> modern;
             if (SUCCEEDED(output->QueryInterface(IID_PPV_ARGS(modern.put()))))
             {
@@ -109,7 +119,8 @@ bool hdr_enabled(HWND hwnd)
     }
     return false;
 }
-json take(HWND hwnd, bool warp, unsigned timeout)
+
+j::json take(HWND hwnd, bool warp, unsigned timeout)
 {
     // Capture hwnd with hardware or WARP; timeout bounds the frame wait in milliseconds.
     auto started = Clock::now();
@@ -120,10 +131,12 @@ json take(HWND hwnd, bool warp, unsigned timeout)
     winrt::check_hresult(D3D11CreateDevice(nullptr, warp ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE,
                                            nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
                                            D3D11_SDK_VERSION, native.put(), &level, context.put()));
+
     auto dxgi = native.as<IDXGIDevice>();
     winrt::com_ptr<::IInspectable> inspectable;
     winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(), inspectable.put()));
     auto device = inspectable.as<IDirect3DDevice>();
+
     auto factory = winrt::get_activation_factory<GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
     GraphicsCaptureItem item{nullptr};
     winrt::check_hresult(
@@ -131,6 +144,7 @@ json take(HWND hwnd, bool warp, unsigned timeout)
     auto pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
         device, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, item.Size());
     auto session = pool.CreateCaptureSession(item);
+
     auto frames = std::make_shared<Frames>();
     auto token = pool.FrameArrived([frames](auto const &sender, auto const &) noexcept {
         try
@@ -153,6 +167,7 @@ json take(HWND hwnd, bool warp, unsigned timeout)
         {
         }
     });
+
     auto cleanup = [&] {
         {
             std::lock_guard guard(frames->mutex);
@@ -167,6 +182,7 @@ json take(HWND hwnd, bool warp, unsigned timeout)
         session.Close();
         pool.Close();
     };
+
     try
     {
         session.StartCapture();
@@ -180,6 +196,7 @@ json take(HWND hwnd, bool warp, unsigned timeout)
                     throw Error("FIRST_FRAME_TIMEOUT", "No window frame arrived", "waiting_frame");
                 frame = std::exchange(frames->frame, nullptr);
             }
+
             auto size = frame.ContentSize();
             auto surface = frame.Surface();
             auto texture =
@@ -194,6 +211,7 @@ json take(HWND hwnd, bool warp, unsigned timeout)
                 pool.Recreate(device, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size);
                 continue;
             }
+
             auto received = Clock::now();
             worker_event("converting");
             auto bitmap = SoftwareBitmap::CreateCopyFromSurfaceAsync(surface).get();
@@ -201,10 +219,12 @@ json take(HWND hwnd, bool warp, unsigned timeout)
             frame.Close();
             if (bitmap.BitmapPixelFormat() != BitmapPixelFormat::Bgra8)
                 bitmap = SoftwareBitmap::Convert(bitmap, BitmapPixelFormat::Bgra8);
+
             worker_event("encoding");
             auto bytes = png(bitmap, size.Width, size.Height);
             bitmap.Close();
             cleanup();
+
             return {{"width", size.Width},
                     {"height", size.Height},
                     {"mime_type", "image/png"},
@@ -225,7 +245,8 @@ json take(HWND hwnd, bool warp, unsigned timeout)
     }
 }
 } // namespace
-json capture_request(json const &req)
+
+j::json capture_request(j::json const &req)
 {
     // Capture the target in req using its optional timeout_ms and backend preference.
     auto hwnd = reinterpret_cast<HWND>(req.at("hwnd").get<uint64_t>());
@@ -235,6 +256,7 @@ json capture_request(json const &req)
         throw Error("CAPTURE_UNSUPPORTED", "Windows Graphics Capture is unavailable");
     if (hdr_enabled(hwnd))
         throw Error("HDR_UNSUPPORTED", "First release supports SDR screenshots only");
+
     // req supplies target, backend and optional frame timeout in milliseconds.
     bool warp = req.value("warp", false);
     const auto timeout = req.value("timeout_ms", unsigned(2000));

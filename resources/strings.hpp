@@ -4,6 +4,7 @@
 #include <utility>
 namespace dc::resources
 {
+// Map indicator and dialog keys to English and Russian display strings.
 inline const std::map<std::string, std::pair<std::string, std::string>> strings = {
     {"running", {"AI agent is running your computer", "ИИ-агент управляет вашим компьютером"}},
     {"paused_header", {"AI agent is paused", "ИИ-агент приостановлен"}},
