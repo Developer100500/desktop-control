@@ -1,151 +1,91 @@
-# Desktop Control 0.1.3
+# Desktop Control 0.1.4
 
-C++23 MCP server for Windows 10 22H2 / Windows 11, x64. Controls Win32, UWP, and WinRT/WinUI apps with standard user privileges through its own protocol.
+[Русская версия](README_ru.md)
 
-## Connection
+Desktop Control is a local MCP server written in C++23 for Windows 10 22H2 and Windows 11 (x64). It runs with standard user privileges and works with Win32 and packaged Windows apps, including UWP and packaged WinUI apps.
 
-Keep `desktop-control.exe` and `desktop-control-foreground.exe` in one permanent folder. Set the full server path in `mcp-config.example.json` and add it to an MCP client supporting local stdio and images. Run in the current user's interactive session on an unlocked desktop; services and Session 0 are unsupported.
+## What it can do
 
-1. Call `begin_task` with a clear title and obtain session permission.
-2. Find an app with `list_apps` / `list_windows`; use `window_id`, not HWND.
-3. Call `observe`, perform one action, and inspect the fresh observation.
-4. Call `end_task` when finished.
+- Discover, launch, activate, and close application windows.
+- Capture individual windows as PNG images using Windows Graphics Capture, with hardware acceleration or the WARP software backend.
+- Read Windows UI Automation (UIA) controls and use supported actions such as pressing buttons, setting values, and selecting items.
+- Send mouse and keyboard input, type Unicode text, and paste multiline text. When pasting supplied text, the server temporarily uses the clipboard and restores its previous contents if they can be backed up and the clipboard still belongs to the server. New clipboard contents copied during the paste take precedence.
+- After input, wait for a control to appear or disappear, an owned window to open, or the target window to close.
 
-The first task opens an "Allow for session" dialog covering capture, UIA, mouse, and keyboard until the connection closes. Control remains blocked until consent and visible indicators. After a failed attempt, retry only on explicit user request with `retry_consent=true`. Failures return `CONSENT_TIMEOUT` or `CONSENT_DENIED`; subsequent ordinary calls return `CONSENT_RETRY_REQUIRED`.
+## Connect an MCP client
 
-The server makes no model or network connections. The MCP client receives screenshots and UIA data and controls their transmission.
+1. Place `desktop-control.exe` and `desktop-control-foreground.exe` from the same build in one folder.
+2. Set `command` in [mcp-config.example.json](mcp-config.example.json) to the full path to `desktop-control.exe`. Add the entry to a client that supports local MCP connections over standard input and output (`stdio`) and can receive images.
+3. Start the client in your interactive Windows session with the desktop unlocked. Reconnect the client after updating the executables or changing the launch options.
 
-## Indicators and stopping
+The repository also includes a [Codex plugin](desktop-control-plugin/plugin.json). It starts the server from `%USERPROFILE%\Documents\Codex\desktop-control.exe`. Place both executables in that folder when using the plugin.
 
-Blue screen borders and a yellow target border show active control. A focus-free panel displays the task, stage, and Stop button. Physical Escape or Stop pauses control; resuming requires explicit `resume`. Indicators disappear at completion; the result remains for two seconds. Overlays are excluded from capture, target lists, and UIA.
+## Session permission and indicators
 
-UI language follows Windows: Russian for `ru`, English otherwise; override with `--language ru` or `--language en`. Engine stages are reported automatically. Between calls, the panel shows "Waiting for AI client". Clients can report `thinking` or `processing_screenshot` with `report_agent_status`; screenshot analysis requires a current `observation_id`. Status expires after 30 seconds or the next operation.
+When the first task starts, Desktop Control prompts for access to screenshots, UI Automation, the mouse, and the keyboard. Click **Allow this session** to grant permission until the MCP connection closes, including for subsequent tasks in that connection. Capture and control require both permission and visible indicators. If you decline or miss the prompt, ask the client to show it again.
 
-## Tools
+Blue borders mark the screens, and a yellow border marks the selected window. The panel shows the task and its current stage without taking keyboard focus. Press the physical **Esc** key or click **Stop** to pause control. Continuing requires an explicit request to resume. When a task ends, the borders disappear and the panel shows the result for about two seconds. The server excludes its overlays from screenshots and from its list of target windows and UIA elements.
 
-Example `tools/call`:
+The interface uses Russian when it is the first preferred Windows display language and English otherwise. To change it, add `--language ru` or `--language en` to the server's launch arguments in the MCP client configuration.
 
-```json
-{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"begin_task","arguments":{"title":"Fill test document"}}}
+The server runs locally. The MCP client receives screenshots and UIA data and determines whether to transmit them elsewhere.
+
+## Windows limitations
+
+- Capture and input require an unlocked, interactive Windows desktop. Windows services, Session 0, and the secure desktop are unsupported.
+- The server cannot capture or send input to minimized windows. Windows privilege isolation (UIPI) restricts control of elevated apps.
+- The server captures SDR only. HDR returns an error, and Windows may withhold protected content.
+- UIA coverage depends on the application. Canvas content and some custom controls may only be available in screenshots.
+- When Windows denies ordinary window activation, the server can bring the window into focus with a visible mouse click. This requires an unobstructed point in the target window.
+
+## Build and test
+
+Install the MSVC x64 build tools, Windows SDK 10.0.22621.0 or later, and Visual Studio's CMake (3.28 or later) and Ninja tools. CMake registers the MCP protocol test when it finds Python. The repository bundles [nlohmann/json 3.12.0](third_party/DEPENDENCIES.md) under the MIT license. The server downloads no dependencies at startup.
+
+Build the project from the repository folder.
+
+```powershell
+.\build.ps1
 ```
 
-| Tool | Main arguments |
+The script builds the Release configuration in `build` and runs CTest, including the UIA registry and timeout tests. Use `-BuildDir` to select another output folder. If CMake or Ninja is unavailable, run `.\build.ps1 -Direct` to build with MSVC directly. The direct build requires Python and runs the timeout and protocol tests.
+
+To assemble a portable package from the CMake build, run `cmake --install .\build --prefix .\build\portable` from a terminal with CMake on `PATH`. The output contains both executables, the English README, the example MCP configuration, the diagnostics script, and the dependency license.
+
+### Interactive tests
+
+Run `build\desktop-control-integration.exe` on an unlocked desktop. The tests show visible indicators and use the mouse and keyboard. The test client simulates responses to its own server's consent dialog. To adjust the settings, copy [integration-config.example.json](integration-config.example.json) beside the test executable as `integration-config.json`. The test client writes logs and screenshots to `integration-results` beside the executable by default. Set `results_dir` to choose another folder or lower `cycles` to shorten the default scenario.
+
+Set `scenario` to select a test. With no setting, `fixture` runs against the bundled test application.
+
+| Scenario | Coverage |
 | --- | --- |
-| begin_task | `title`, optional `retry_consent=false`: repeat dialog only upon explicit user request |
-| end_task, list_apps, list_windows, stop, resume, diagnostics | None |
-| launch_app | `app_id`: absolute path to `.exe` or AUMID; for Win32 — optional array of string `arguments` |
-| activate_window | `window_id`, `cursor_fallback=true`; for own title bar: current `observation_id`, `x`, `y`; `foreground_prompt` kept as an ignored compatibility argument |
-| close_window | `window_id` |
-| observe | `window_id`; `include_screenshot=true`, `include_text=false`, `backend="auto"` or `"warp"` |
-| find_element | `window_id` and at least one exact UIA filter (`automation_id`, `name`, numeric `control_type`) |
-| get_element | `window_id`, `element_id` for current properties, patterns and available non-password text |
-| element_action | `window_id`, `element_id`, `action`, optional `observation_id`. Supply `value` for `set_value`. |
-| click | `window_id`, `observation_id`, `x`, `y`; `button`, `count=1/2` |
-| scroll | Same coordinates; `vertical`, `horizontal`: 120 units per wheel notch |
-| drag | `window_id`, `observation_id`, `points=[{"x":10,"y":20},…]`, `duration_ms` ≤ 5000 |
-| press_key | `window_id`, `key="Ctrl+S"` or `keys=["Ctrl","S"]` |
-| type_text | `window_id`, `text`: Unicode keystrokes, max 32768 UTF-16 units |
-| paste_text | `window_id` and optional `text`. With text, stage plain Unicode and send Ctrl+V once. Omit text to paste the current clipboard. |
-| report_agent_status | `task_id`, `phase`; for `processing_screenshot` — `observation_id` |
+| `fixture` | Screenshots, UIA, Unicode input, and input cancellation. Optional checks cover window geometry and status expiry. |
+| `paste_wait` | Clipboard paste and waiting for changes in the target application. |
+| `consent` | Session permission, denial, timeout, and retry. |
+| `foreground` | Window activation when Windows restricts focus changes. |
+| `indicator_failure` | Control pauses when an indicator fails. |
+| `acceptance` | Notepad, Calculator, and Paint. `paint_only` runs only Paint. The Paint test waits for a `paint-actions.json` file in the results folder with strokes based on `paint-initial.png`. |
+| `uwp_probe` | Launch, capture, and UIA in an installed copy of DevToys. Close DevToys before running this scenario. |
 
-UIA actions: `invoke`, `set_value`, `toggle`, `select`, `expand`, `collapse`, `scroll`. UIA scroll uses Windows `ScrollAmount`: 0 = large decrement, 1 = small decrement, 2 = none, 3 = large increment, 4 = small increment.
+## Diagnostics and timeouts
 
-Observations contain PNG/base64 MCP image content and metadata in `structuredContent`, also duplicated as text. Use image coordinates only when `coordinate_mapping_valid=true`; screen coordinates add `geometry.x/y`. Avoid panel coordinates listed in `blocked_regions`. Geometry mismatches reject coordinate actions. Window identities include HWND, PID, creation time, and the app behind a UWP frame.
-
-### Reusable Windows UIA references
-
-Every tool advertises an `outputSchema` for its MCP `structuredContent`. PNG data stays in image content. Use `find_element` for a single control, then reuse the returned ID. Each line below shows the tool and its arguments.
-
-```text
-find_element   {"window_id":"w","automation_id":"103","control_type":50004}
-element_action {"window_id":"w","element_id":"id-from-find","action":"set_value","value":"Hello"}
-get_element    {"window_id":"w","element_id":"id-from-find"}
-```
-
-All filters must match exactly one descendant. Zero matches return `ELEMENT_NOT_FOUND`, multiple matches return `AMBIGUOUS_ELEMENT`. The locator runs again on each use and can target a replacement control. Prefer specific filters. IDs from `observe(include_text=true)` refer to the original live UIA objects. References are window-specific and expire on task end, UIA worker restart or eviction (8192 most recent registrations across windows). On `STALE_ELEMENT` locate the control again.
-
-Omitting `observation_id` on UIA actions skips the default screenshot and tree. Verify with `get_element`, `wait_for`, or request `include_text` / `include_screenshot`. Providing it retains snapshot validation and previous defaults. Coordinate actions still require a fresh screenshot. Snapshots expire after an action, geometry change, replacement or 60 seconds by default.
-
-Action `outcome`: `delivered` means input was sent, not that the goal was reached; `delivered_observation_failed` means the follow-up capture failed; `rejected` means no execution; `unknown` means possible partial execution and must not be retried automatically.
-
-### Clipboard paste
-
-Use `paste_text` with `text` for a block of up to 32768 UTF-16 units. Line breaks are preserved. The server backs up existing clipboard formats before staging the text and restores them while it still owns the clipboard. If another application or the user copies something in the meantime, the newer contents are kept. Owner-specific formats that cannot be backed up cause a rejection before the clipboard changes. The response's `clipboard.read_observed` indicates that a clipboard reader requested the text, and `clipboard.restoration` reports `restored`, `changed`, or `failed`. Verify insertion in the target application.
-
-### Waiting after an action
-
-`click`, `scroll`, `drag`, `press_key`, `type_text`, `paste_text`, `element_action`, and `close_window` accept an optional `wait_for` condition.
-
-```json
-{"window_id":"EDITOR_ID","text":"Title\n\nBody","wait_for":{"condition":"element_present","automation_id":"Editor","value_contains":"Body","timeout_ms":4000},"include_text":true}
-```
-
-- `element_present` and `element_absent` match an exact UI Automation `name`, `automation_id`, or both. Add `value_contains` to match a substring of its value or text. Absence requires a complete UIA scan.
-- `window_present` matches one visible native window owned by the action target with the exact `window_title`. The matched window's ID is returned in `wait.window_id`.
-- `window_closed` waits for the action target itself to close or lose its registered identity.
-
-The deadline begins after input delivery. `timeout_ms` accepts 100–10000 ms and defaults to 3500 ms. `wait.status` is separate from `outcome` and reports `matched`, `timed_out`, `unavailable`, `cancelled`, or `target_closed`. Waiting never repeats the input. With `wait_for`, set `include_screenshot` or `include_text` to request a fresh observation. A closed window yields a compact confirmation. When a new owned window matches, any requested observation targets that window. Calls without `wait_for` preserve the existing defaults.
-
-## Window activation
-
-`activate_window` tries `SetForegroundWindow`, then a visible click on a verified, unobstructed title bar. It rechecks window identity and task state before clicking. Set `cursor_fallback=false` to disable this fallback.
-
-If no title bar is available, `FOCUS_POINT_REQUIRED` requests a fresh observation and an explicit safe point:
-
-```json
-{"window_id":"WINDOW_ID","observation_id":"FRESH_OBSERVATION_ID","x":120,"y":40}
-```
-
-If input first requires cursor activation, the result returns `focus_only=true`, `action_performed=false`, and a fresh observation. Inspect it before sending the original action again. `foreground_prompt` is ignored for compatibility. The native foreground permission API and helper CLI remain available for clients using `AllowSetForegroundWindow`.
-
-## Build and tests
-
-Requires MSVC x64, Windows SDK 10.0.22621.0+, and Visual Studio CMake/Ninja. Python is needed only for protocol tests. JSON 3.12.0 is bundled under MIT; startup requires no downloads.
+Run these commands from the repository folder after building.
 
 ```powershell
-.\build.ps1 -BuildDir C:\work\desktop-control-build
-# Direct MSVC alternative if CMake/Ninja cannot run cmd.exe:
-.\build.ps1 -BuildDir C:\work\desktop-control-build -Direct
-python tests\test_protocol.py C:\work\desktop-control-build\desktop-control.exe
-C:\work\desktop-control-build\desktop-control.exe --diagnostics
-C:\work\desktop-control-build\desktop-control.exe --test-worker-recovery
+.\build\desktop-control.exe --diagnostics
+.\build\desktop-control.exe --timeout 300 --language ru --diagnostics
+.\build\desktop-control.exe --test-worker-recovery
 ```
 
-The build uses C++23, static CRT, `asInvoker`, `uiAccess=false`, and Per-Monitor DPI V2. Protocol tests create no active task or input. Run `desktop-control-integration.exe` in an interactive session for PNG, UIA, Unicode, stale observation, status, WGC/WARP, geometry, and Stop tests. Indicators are visible during integration tests.
+`--diagnostics` prints JSON with Windows and session information, server state, and effective `timeouts`. `--test-worker-recovery` checks recovery from hung capture, UIA, and app-launch workers and takes about 15 seconds. In the portable package, `.\diagnose.ps1` runs diagnostics and `.\diagnose.ps1 -WorkerRecovery` also runs the recovery check.
 
-Place `integration-config.json` beside the test client to configure logs and scenarios:
+`--timeout SECONDS` accepts an integer from 1 to 86400 and sets the internal timeout for each supported stage and the lifetime of a window observation. Default timeouts include 5 s for workers and indicators, 2 s for a frame, 3 s for a UIA scan, 15 s for app launch, 45 s for session consent, 800 ms for the title-bar search, and 60 s for an observation. Set the MCP client's overall request timeout in the client. See [mcp-config.timeout.example.json](mcp-config.timeout.example.json) for server launch options.
 
-```json
-{"results_dir":"C:\\work\\desktop-control-results","cycles":100,"language":"ru","status_expiry":true,"geometry_test":true}
-```
+## Source layout
 
-Additional scenarios: `consent`, `foreground`, `indicator_failure`, `acceptance` (Notepad, Calculator, Paint), and `uwp_probe` (DevToys). Consent tests simulate dialogs only for their own server. Paint acceptance uses `paint-actions.json` strokes chosen from the saved frame; `paint_only=true` skips other apps. Missing Calculator is `SKIP`. Use `fixture_name` for an alternate fixture, including x86. Logs and images go to `results_dir`; reduce `cycles` for a quick check.
-
-## Codex tool approvals
-
-Server consent and Codex tool approvals are separate. For a personal plugin, configure its MCP server in `~/.codex/config.toml` (the marketplace identifier may differ):
-
-```toml
-[plugins."desktop-control@created-by-me-remote".mcp_servers."desktop-control"]
-default_tools_approval_mode = "approve"
-```
-
-Replace any per-tool `approval_mode="prompt"` overrides with `approve` for this server. Start a new chat or restart the app afterward. Session consent still applies.
-
-## Timeouts
-
-```powershell
-desktop-control.exe --timeout 300 --language ru --diagnostics
-```
-
-`--timeout SECONDS` (1–86400) sets worker, frame, UIA, launch, title-point, indicator, consent, and observation budgets. It applies per stage, not to the whole call. Defaults: worker 5s, frame 2s, UIA 3s, launch 15s, consent 45s, observation 60s. Inspect effective values in diagnostics under `timeouts`.
-
-Stop/Escape, cancellation, geometry checks, the 5000 ms drag limit, and status expiry remain unchanged. Add `"--timeout", "300"` to client launch `args`; see `mcp-config.timeout.example.json`. Configure the client's MCP call timeout separately.
-
-## Limitations and source
-
-Requires the active, unlocked default desktop. Elevated apps and minimized-window capture/input are unsupported. Secure desktop and UIPI restrictions apply. Protected content may be unavailable; black frames alone do not identify the cause. SDR only; HDR returns an error. UIA support depends on the app; canvas and custom controls may require visual analysis. Stop/Escape depends on Windows delivering events to the server process.
-
-Sources: `src/server.cpp` (MCP), `indicator.cpp` (panel and borders), `capture.cpp` / `uia.cpp` (workers), `desktop.cpp` (apps and input), `foreground.cpp` / `foreground_helper.cpp` (focus), `common.cpp` (shared utilities), and `resources/strings.hpp` (English/Russian UI).
-
-The portable package includes `diagnose.ps1` for JSON diagnostics; `-WorkerRecovery` also tests hung-worker recovery (about 15 seconds). No Windows components, drivers, services, or Computer Use plugin files are installed or modified.
+- `src/main.cpp` handles command-line options, and `src/server.cpp` implements the MCP server.
+- `src/desktop.cpp` manages applications, windows, and input. `src/capture.cpp` and `src/uia.cpp` handle screenshots and UI Automation.
+- `src/foreground.cpp` and `src/foreground_helper.cpp` handle session permission and window focus. [foreground_permission.hpp](include/foreground_permission.hpp) exposes the native focus permission API.
+- `src/indicator.cpp` implements the panel, borders, and pause controls. `resources/strings.hpp` holds the English and Russian UI strings.
+- `src/common.cpp` contains shared Windows utilities and manages worker processes.
